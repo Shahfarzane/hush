@@ -775,6 +775,9 @@
   "yahoo_popup": {
     "disable": true
   },
+  "Sirdata": {
+    "disable": true
+  },
   "bing": {
     "methods": [
       {
