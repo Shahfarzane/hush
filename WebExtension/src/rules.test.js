@@ -202,6 +202,18 @@ test("Yahoo's consent page is left to the autoconsent fallback", () => {
   );
 });
 
+test("Sirdata is left to the autoconsent fallback", () => {
+  const built = buildRules(rules, overrides, hushRules);
+  assert.deepEqual("Sirdata" in built, false);
+  const sirdata = autoconsentRules.autoconsent.find((rule) =>
+    rule.name === "Sirdata"
+  );
+  assert.deepEqual(
+    JSON.stringify(sirdata.optOut).includes("Do not accept"),
+    true,
+  );
+});
+
 test("Bing rejects when Save stays disabled, otherwise saves", () => {
   const save = applyOverrides(rules, overrides).bing.methods
     .find((method) => method.name === "SAVE_CONSENT").action;

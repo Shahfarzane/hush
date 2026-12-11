@@ -58,6 +58,12 @@
 //   with zero clicks (its switches and Save button are on a settings view it
 //   never opens) and yahoo_popup opens settings without saving. autoconsent's
 //   Yahoo rule clicks "Reject all" there.
+// - Sirdata: disabled. Its steps select Sirdata's generated class names
+//   (.sd-cmp-RkFPb, .sd-cmp-16t61), which Sirdata renames between releases:
+//   on sirdata.com (2026-12-11) it pressed one button and saved nothing.
+//   The settings panel has no stable hooks for its purposes, so a fixed rule
+//   would break the same way. autoconsent's Sirdata rule presses "Do not
+//   accept" by its text in fifteen languages.
 const retypeConsents = (node, retype) => {
   if (Array.isArray(node)) {
     return node.map((child) => retypeConsents(child, retype));

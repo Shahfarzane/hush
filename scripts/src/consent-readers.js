@@ -367,11 +367,14 @@ const consentmanager = ({ consentmanager }) =>
 
 // Axeptio stores one flag per vendor; any consented vendor is consent the
 // level did not grant, counted under "other".
-const axeptio = ({ cookies }) => {
+// Vendors on an Axeptio "info" step are strictly technical and stored as
+// true without a choice (CloudFlare on axeptio.eu), so they do not count.
+const axeptio = ({ cookies, axeptioInfoVendors }) => {
   const value = cookieValue(cookies, "axeptio_cookies");
   if (!value) return null;
+  const required = new Set(axeptioInfoVendors ?? []);
   const vendors = Object.entries(JSON.parse(decode(value)))
-    .filter(([key]) => !key.startsWith("$$"));
+    .filter(([key]) => !key.startsWith("$$") && !required.has(key));
   return { other: vendors.some(([, consented]) => consented === true) };
 };
 
