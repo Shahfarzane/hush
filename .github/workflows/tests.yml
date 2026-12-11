@@ -4,8 +4,13 @@ on:
   push:
     branches: [master]
   pull_request:
-  # The weekly rule refresh starts it on its branch.
-  workflow_dispatch:
+  # The weekly rule refresh runs it on the refresh commit before merging it.
+  workflow_call:
+    inputs:
+      ref:
+        description: Commit to test
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -16,6 +21,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          # Empty outside a call: the commit the event names.
+          ref: ${{ inputs.ref }}
       - uses: actions/setup-node@v7
         with:
           node-version: lts/*
@@ -29,6 +37,8 @@ jobs:
     runs-on: xcode-27
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
       # The Xcode build runs `make xcode_extension`, which needs Node and the
       # packages in package-lock.json.
       - uses: actions/setup-node@v7

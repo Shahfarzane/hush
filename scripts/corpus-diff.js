@@ -2,12 +2,32 @@
 // rule refresh) and prints Markdown for the refresh pull request: the count
 // per status and every site whose result changed. Both runs come from the
 // same machine, so sites a bot wall stops show up the same way in both.
+//
+//   node scripts/corpus-diff.js [--worse] <before> <after> [<retry>]
+//
+// <retry> is a second run of some sites with the new rules; its results
+// replace the after run's for those sites. --worse prints only the names of
+// the sites that did worse after the refresh, one per line.
 import { readFile } from "node:fs/promises";
+import { withRetry, worseSites } from "./src/corpus-compare.js";
 
-const [beforePath, afterPath] = process.argv.slice(2);
+const args = process.argv.slice(2);
+const WORSE = args.includes("--worse");
+const [beforePath, afterPath, retryPath] = args.filter((arg) =>
+  !arg.startsWith("--")
+);
 const read = async (path) => JSON.parse(await readFile(path, "utf8"));
 const before = await read(beforePath);
-const after = await read(afterPath);
+const after = withRetry(
+  await read(afterPath),
+  retryPath ? await read(retryPath) : [],
+);
+const worse = worseSites(before, after);
+
+if (WORSE) {
+  if (worse.length) console.log(worse.join("\n"));
+  process.exit(0);
+}
 
 const STATUSES = [
   "pass",
@@ -39,6 +59,9 @@ if (wrong.length) {
       wrong.map((result) => result.name).join(", ")
     }`,
   );
+}
+if (worse.length) {
+  console.log(`\nDid worse with the new rules: ${worse.join(", ")}`);
 }
 if (!changed.length) {
   console.log("\nNo site changed.");
