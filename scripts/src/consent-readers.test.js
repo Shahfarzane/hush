@@ -245,6 +245,21 @@ test("Fallback platforms read their own consent records", () => {
     }),
     { other: false },
   );
+  const refusedWithInfo = {
+    cookies: jar({
+      axeptio_cookies: encodeURIComponent(
+        '{"$$completed":true,"hubspot":false,"cloudflare":true,"CloudFlare":true}',
+      ),
+    }),
+  };
+  assert.deepEqual(
+    readers.axeptio({
+      ...refusedWithInfo,
+      axeptioInfoVendors: ["cloudflare", "CloudFlare"],
+    }),
+    { other: false },
+  );
+  assert.deepEqual(readers.axeptio(refusedWithInfo), { other: true });
 });
 
 test("Yahoo's EuConsent string reads as a full refusal", () => {

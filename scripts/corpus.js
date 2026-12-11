@@ -300,6 +300,15 @@ const collectPageData = () =>
       apis.termly = null;
     }
     apis.cookiefirst = window.CookieFirst?.consent ?? null;
+    try {
+      apis.axeptioInfoVendors = (window.axeptioSDK?.cookiesConfig?.steps ?? [])
+        .filter((step) => step.layout === "info")
+        // The cookie keeps each vendor under its name and its title.
+        .flatMap((step) => step.vendors ?? [])
+        .flatMap((vendor) => [vendor.name, vendor.title]);
+    } catch {
+      apis.axeptioInfoVendors = null;
+    }
     // Banners a site wrote itself often keep the choice in localStorage.
     try {
       apis.storage = { ...localStorage };
@@ -384,8 +393,10 @@ const judge = async (site, context, page, { reports, answeredPromise }) => {
     .filter(({ name }) => CONSENT_COOKIE.test(name))
     .map(({ name, value }) => ({ name, value: value.slice(0, 2000) }));
   // Sites marked "answered" were answered before; anything else now means
-  // a rule broke or the content blocker hid the banner first.
-  const regressed = site.answered && !answeredStatus.includes(status);
+  // a rule broke or the content blocker hid the banner first. Consent the
+  // level did not grant stays "wrong", the result that hurts.
+  const regressed = site.answered && status !== "wrong" &&
+    !answeredStatus.includes(status);
   return {
     ...site,
     status: regressed ? "regressed" : status,
