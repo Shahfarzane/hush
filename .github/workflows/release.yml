@@ -6,10 +6,12 @@ name: Release
 # group gets the build; the release gate runs on it. Publishing the draft
 # (from the GitHub site or `gh release edit <tag> --draft=false`, as a person:
 # GitHub starts no workflow for its own token) makes the DMG public and runs
-# the Chrome job, which submits the same tag to the Chrome Web Store. A manual
-# run, on any ref, is a dry run: it keeps the DMG and the Chrome zip with the
-# run, exports the TestFlight builds without uploading them, and only reads
-# the store item's status.
+# the Chrome job, which submits the same tag to the Chrome Web Store. A run
+# started by hand on a version tag releases that tag the same way; the weekly
+# rule refresh starts one after tagging, since a tag it pushes starts no
+# workflow. A manual run on a branch is a dry run: it keeps the DMG and the
+# Chrome zip with the run, exports the TestFlight builds without uploading
+# them, and only reads the store item's status.
 on:
   push:
     tags: ["v*"]
@@ -100,7 +102,7 @@ jobs:
         env:
           TZ: Europe/Stockholm
         run: |
-          if [ "$GITHUB_EVENT_NAME" = push ]; then
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
             git fetch --no-tags origin "+$GITHUB_REF:$GITHUB_REF"
             number="$(git for-each-ref --format='%(creatordate:format-local:%Y%m%d.%H%M)' "$GITHUB_REF")"
           else
@@ -117,18 +119,18 @@ jobs:
           name: Hush-Extra-dmg
           path: build/Hush-Extra.dmg
           if-no-files-found: error
-      # Only a tag push uploads and publishes. A manual run, even one
-      # started on a tag, exports the TestFlight builds and stops there.
-      - name: TestFlight (upload on tag pushes, export only on manual runs)
+      # Only a version tag uploads and drafts the release. A manual run on a
+      # branch exports the TestFlight builds and stops there.
+      - name: TestFlight (upload for version tags, export only on branches)
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-          TESTFLIGHT_DESTINATION: ${{ github.event_name == 'push' && 'upload' || 'export' }}
+          TESTFLIGHT_DESTINATION: ${{ startsWith(github.ref, 'refs/tags/v') && 'upload' || 'export' }}
         run: make testflight SIGNING=manual TESTFLIGHT_DESTINATION="$TESTFLIGHT_DESTINATION" ASC_KEY_PATH="$RUNNER_TEMP/AuthKey.p8" ASC_KEY_ID="$ASC_KEY_ID" ASC_ISSUER_ID="$ASC_ISSUER_ID"
       # A draft is not public; publishing it after the release gate is what
       # ships the DMG and starts the Chrome submission.
       - name: Draft the release
-        if: github.event_name == 'push'
+        if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "$GITHUB_REF_NAME" build/Hush-Extra.dmg --draft --title "Hush Extra $GITHUB_REF_NAME" --generate-notes
@@ -139,14 +141,15 @@ jobs:
           rm -f "$RUNNER_TEMP/AuthKey.p8" "$RUNNER_TEMP/identity.p12" "$RUNNER_TEMP/profile.provisionprofile"
 
   # Runs when the draft release is published (the release job is skipped
-  # then) and after a dry run's release job; never on the tag push itself.
+  # then) and after a dry run's release job; never for the tag itself.
   # A store refusal (a version still in review, say) can be re-run alone.
   chrome:
     name: Chrome Web Store
     needs: release
     if: >-
       !failure() && !cancelled() &&
-      (github.event_name == 'release' || github.event_name == 'workflow_dispatch')
+      (github.event_name == 'release' ||
+      (github.event_name == 'workflow_dispatch' && !startsWith(github.ref, 'refs/tags/v')))
     runs-on: ubuntu-latest
     environment: release
     permissions:

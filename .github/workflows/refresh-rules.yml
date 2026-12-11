@@ -2,9 +2,13 @@ name: Rule refresh
 
 # Every Monday: fetch the Fanboy list and both consent engines at their
 # newest versions, run the unit tests and the corpus before and after, and
-# open (or update) one pull request with the result. Merging it and tagging a
-# release ships the new rules. A pull request that changes this pipeline runs
-# it without pushing anything.
+# open (or update) one pull request with the result. When the app builds and
+# tests pass on that commit and no corpus site does worse than before, it
+# merges the pull request, tags the next version and starts the release:
+# TestFlight's internal group and a draft GitHub Release. Publishing the
+# draft (DMG, Chrome) stays with a person, after the release gate. A site
+# that did worse holds the merge for a person and fails the run. A pull
+# request that changes this pipeline runs it without pushing anything.
 on:
   schedule:
     - cron: "0 5 * * 1"
@@ -13,6 +17,7 @@ on:
     paths:
       - .github/workflows/refresh-rules.yml
       - scripts/corpus-diff.js
+      - scripts/src/corpus-compare.js
       - scripts/fetch-*.js
       - scripts/src/fetch.js
       - scripts/src/pins.js
@@ -38,6 +43,11 @@ jobs:
   refresh:
     name: Refresh rules
     runs-on: ubuntu-latest
+    outputs:
+      # The pushed refresh commit; empty when nothing was pushed.
+      sha: ${{ steps.publish.outputs.sha }}
+      # Sites that did worse with the new rules, comma separated.
+      worse: ${{ steps.corpus.outputs.worse }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -80,19 +90,36 @@ jobs:
           make test_unit
           make check_format
 
+      # Live sites flake, so a site that did worse gets one more try with
+      # the new rules before it holds the merge.
       - name: Corpus with the new rules
+        id: corpus
         if: steps.changes.outputs.changed == 'true'
         run: |
+          before="$RUNNER_TEMP/corpus-before.json"
+          after="$RUNNER_TEMP/corpus-after.json"
+          retry="$RUNNER_TEMP/corpus-retry.json"
           rm -f build/corpus-results.json
           make test_corpus || true
-          cp build/corpus-results.json "$RUNNER_TEMP/corpus-after.json"
-          node scripts/corpus-diff.js "$RUNNER_TEMP/corpus-before.json" "$RUNNER_TEMP/corpus-after.json" > "$RUNNER_TEMP/corpus.md"
+          cp build/corpus-results.json "$after"
+          worse=$(node scripts/corpus-diff.js --worse "$before" "$after")
+          if [ -n "$worse" ]; then
+            rm -f build/corpus-results.json
+            make test_corpus SITES="$(echo "$worse" | tr '\n' ' ')" || true
+            cp build/corpus-results.json "$retry"
+          else
+            echo '[]' > "$retry"
+          fi
+          node scripts/corpus-diff.js "$before" "$after" "$retry" > "$RUNNER_TEMP/corpus.md"
           cat "$RUNNER_TEMP/corpus.md" >> "$GITHUB_STEP_SUMMARY"
+          echo "worse=$(node scripts/corpus-diff.js --worse "$before" "$after" "$retry" | paste -sd, -)" >> "$GITHUB_OUTPUT"
 
       - name: Open or update the pull request
+        id: publish
         if: steps.changes.outputs.changed == 'true' && github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
+          WORSE: ${{ steps.corpus.outputs.worse }}
         run: |
           pins=$(jq -r '"autoconsent \(.autoconsent), Consent-O-Matic \(.["consent-o-matic"][0:7])"' data/vendor/pins.json)
           fanboy=$(grep -m1 '^! Last modified:' data/vendor/fanboy-cookiemonster.txt | sed 's/^! Last modified: //')
@@ -103,7 +130,13 @@ jobs:
             echo
             cat "$RUNNER_TEMP/corpus.md"
             echo
-            echo "Sites behind a bot wall fail the same way in both runs. Merge, then tag a release to ship the rules."
+            echo "Sites behind a bot wall fail the same way in both runs. A site that did worse got one more try."
+            echo
+            if [ -n "$WORSE" ]; then
+              echo "These sites did worse with the new rules, so this pull request waits for a person: $WORSE. Merge it and tag a release to ship the rules anyway."
+            else
+              echo "No site did worse. Once the app builds and tests pass on this commit, the workflow merges it and releases it to TestFlight's internal group."
+            fi
           } > "$RUNNER_TEMP/body.md"
           # Commits someone pushed to the open refresh PR would be lost to the
           # force-push below, so stop and say so instead. Once that PR is
@@ -127,6 +160,61 @@ jobs:
           else
             gh pr create --base master --head "$BRANCH" --title "chore: refresh rules" --body-file "$RUNNER_TEMP/body.md"
           fi
-          # Pull requests opened with this token start no workflows, so the
-          # tests run on the branch by hand.
-          gh workflow run tests.yml --ref "$BRANCH"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  # Pull requests opened with this token start no workflows, so the tests
+  # run here, on the commit that was pushed.
+  tests:
+    name: Tests
+    needs: refresh
+    if: needs.refresh.outputs.sha != ''
+    uses: ./.github/workflows/tests.yml
+    with:
+      ref: ${{ needs.refresh.outputs.sha }}
+
+  ship:
+    name: Merge and release to TestFlight
+    needs: [refresh, tests]
+    if: needs.refresh.outputs.sha != ''
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SHA: ${{ needs.refresh.outputs.sha }}
+    steps:
+      - name: Hold for a person when a site did worse
+        if: needs.refresh.outputs.worse != ''
+        env:
+          WORSE: ${{ needs.refresh.outputs.worse }}
+        run: |
+          echo "Did worse with the new rules after one retry: $WORSE. The pull request stays open for a person." >> "$GITHUB_STEP_SUMMARY"
+          exit 1
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      # Matching the head commit stops the merge if anything was pushed to
+      # the branch after the tests ran.
+      - name: Merge the pull request
+        id: merge
+        run: |
+          number=$(gh pr view "$BRANCH" --json number --jq .number)
+          subject=$(gh pr view "$number" --json commits --jq '.commits[-1].messageHeadline')
+          gh pr merge "$number" --squash --match-head-commit "$SHA" --subject "$subject (#$number)" --body ""
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+      # The next patch version after the newest v* tag, on the merge commit.
+      # A tag pushed with this token starts no workflow, so the release runs
+      # on the tag by hand, which releases it the same as pushing it would.
+      - name: Tag the next version and start the release
+        env:
+          NUMBER: ${{ steps.merge.outputs.number }}
+        run: |
+          commit=$(gh pr view "$NUMBER" --json mergeCommit --jq .mergeCommit.oid)
+          git fetch --tags origin master
+          git merge-base --is-ancestor "$commit" origin/master
+          last=$(git tag --list 'v*' --sort=-v:refname | head -1)
+          next=$(echo "$last" | awk -F. -v OFS=. '{ $NF += 1; print }')
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$next" -m "Hush Extra $next" "$commit"
+          git push origin "refs/tags/$next"
+          gh workflow run release.yml --ref "$next"
+          echo "Merged #$NUMBER and tagged $next. The release run uploads it to TestFlight's internal group and drafts the GitHub Release; publishing the draft ships the DMG and Chrome." >> "$GITHUB_STEP_SUMMARY"
