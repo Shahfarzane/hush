@@ -273,5 +273,35 @@
       }
     ],
     "switchState": "aria-checked"
+  },
+  {
+    "name": "MarkIt",
+    "sites": ["mark-it.co"],
+    "banner": "section[aria-label='Cookie choice']",
+    "reject": "section[aria-label='Cookie choice'] button:contains('Reject')",
+    "acceptAll": "section[aria-label='Cookie choice'] button:contains('Accept')"
+  },
+  {
+    "name": "Lizard",
+    "sites": ["lizard.build"],
+    "banner": "section.sandbox-cookie-preferences",
+    "acceptAll": "section.sandbox-cookie-preferences [data-choice='all']",
+    "openSettings": "section.sandbox-cookie-preferences [data-action='settings']",
+    "save": "section.sandbox-cookie-preferences [data-action='selected']",
+    "switches": [
+      {
+        "selector": "section.sandbox-cookie-preferences [role='switch'][data-category='analytics']",
+        "categories": ["performance"]
+      },
+      {
+        "selector": "section.sandbox-cookie-preferences [role='switch'][data-category='replay']",
+        "categories": ["performance"]
+      },
+      {
+        "selector": "section.sandbox-cookie-preferences [role='switch'][data-category='marketing']",
+        "categories": ["advertising"]
+      }
+    ],
+    "switchState": "aria-checked"
   }
 ]
