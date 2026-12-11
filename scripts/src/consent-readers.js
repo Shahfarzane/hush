@@ -463,6 +463,28 @@ const brandfetch = ({ cookies }) => {
   };
 };
 
+// MarkIt's own bar asks only about measuring ads: mk_consent is "granted" or
+// "denied".
+const markit = ({ cookies }) => {
+  const value = cookieValue(cookies, "mk_consent");
+  if (value !== "granted" && value !== "denied") return null;
+  return { advertising: value === "granted" };
+};
+
+// Lizard keeps its choice in localStorage "cookie-consent": "all",
+// "essential", or the categories kept on, comma separated (analytics,
+// replay, marketing). Session replay is analytics too, and needs it.
+const lizard = ({ storage }) => {
+  const value = storage?.["cookie-consent"];
+  if (!value) return null;
+  const kept = new Set(value.split(","));
+  const all = value === "all";
+  return {
+    performance: all || kept.has("analytics") || kept.has("replay"),
+    advertising: all || kept.has("marketing"),
+  };
+};
+
 export const readers = {
   // Sites whose stored consent Hush cannot decode.
   none: () => null,
@@ -496,6 +518,8 @@ export const readers = {
   betheme,
   adidas,
   brandfetch,
+  markit,
+  lizard,
 };
 
 // Categories the reader reported that differ from the chosen level.

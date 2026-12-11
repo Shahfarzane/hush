@@ -493,3 +493,36 @@ test("Brandfetch's bf_consent has one flag per switch", () => {
   });
   assert.deepEqual(readers.brandfetch({ cookies: [] }), null);
 });
+
+test("MarkIt's mk_consent covers measuring ads only", () => {
+  const stored = (value) => ({ cookies: jar({ mk_consent: value }) });
+  assert.deepEqual(readers.markit(stored("denied")), { advertising: false });
+  assert.deepEqual(readers.markit(stored("granted")), { advertising: true });
+  assert.deepEqual(
+    mismatches(readers.markit(stored("denied")), FUNCTIONAL_ONLY),
+    [],
+  );
+  assert.deepEqual(readers.markit({ cookies: jar({ mk_cc: "SE" }) }), null);
+});
+
+test("Lizard's cookie-consent lists the categories kept on", () => {
+  const stored = (value) => ({ storage: { "cookie-consent": value } });
+  assert.deepEqual(readers.lizard(stored("essential")), {
+    performance: false,
+    advertising: false,
+  });
+  assert.deepEqual(readers.lizard(stored("all")), {
+    performance: true,
+    advertising: true,
+  });
+  assert.deepEqual(readers.lizard(stored("analytics,replay")), {
+    performance: true,
+    advertising: false,
+  });
+  assert.deepEqual(readers.lizard(stored("marketing")), {
+    performance: false,
+    advertising: true,
+  });
+  assert.deepEqual(readers.lizard({ storage: {} }), null);
+  assert.deepEqual(readers.lizard({}), null);
+});

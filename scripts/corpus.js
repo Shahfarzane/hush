@@ -300,6 +300,12 @@ const collectPageData = () =>
       apis.termly = null;
     }
     apis.cookiefirst = window.CookieFirst?.consent ?? null;
+    // Banners a site wrote itself often keep the choice in localStorage.
+    try {
+      apis.storage = { ...localStorage };
+    } catch {
+      apis.storage = null;
+    }
     apis.ketch = typeof window.ketch === "function"
       ? await settle(
         new Promise((resolve) =>
