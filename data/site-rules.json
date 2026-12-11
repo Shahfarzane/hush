@@ -254,10 +254,11 @@
   {
     "name": "Brandfetch",
     "sites": ["brandfetch.com"],
-    "banner": "[role='dialog'][aria-label='Cookie preferences']",
-    "acceptAll": "[role='dialog'][aria-label='Cookie preferences'] button:contains('Accept all')",
-    "openSettings": "[role='dialog'][aria-label='Cookie preferences'] button:contains('Configure')",
-    "save": "[role='dialog'][aria-label='Cookie preferences'] button:contains('Save choices')",
+    "banner": "section[aria-label='Cookie preferences']",
+    "reject": "section[aria-label='Cookie preferences'] button:contains('Deny')",
+    "acceptAll": "section[aria-label='Cookie preferences'] button:contains('Accept all')",
+    "openSettings": "section[aria-label='Cookie preferences'] button:contains('Consent settings')",
+    "save": "[role='dialog'][aria-labelledby='consent-settings-title'] button:contains('Save choices')",
     "switches": [
       {
         "selector": "[role='switch'][aria-label='Personalization']",
