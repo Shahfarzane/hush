@@ -615,6 +615,7 @@ var DETECT_PATTERNS = [
   /\bstoring of cookies\b|\bplaced cookies\b/gi,
   /\b(?:store|stores) and access (?:data|information) on your device\b|\baccess and store (?:data|information) on your device\b/gi,
   /\bwe use (?:\S+ ){1,4}cookies\b/gi,
+  /\bwe only use (?:\S+ ){0,3}cookies\b/gi,
   // US privacy notices: opt-out sentences, not the footer link labels
   /\byou (?:can|may) opt[- ]out of (?:the |this )?(?:sale|sharing|use|selling)\b/gi,
   /\b(?:if you wish to|to) opt[- ]out of the sale\b/gi,
@@ -639,6 +640,8 @@ var DETECT_PATTERNS = [
   /\bcontinue without accepting\b/gi,
   // "choose between essential cookies that are required for the site to work or all cookies"
   /\bcookies (?:that are )?(?:strictly )?(?:required|necessary|needed) for (?:the|this|our) (?:web)?site to (?:work|function)\b/gi,
+  // the consent choice itself: "Choose what this site may store and measure"
+  { pattern: /\bchoose what (?:this|our) (?:web)?site (?:may|can) (?:store|save)\b/gi, input: "popup" },
   // it might be tempting to add the patterns below, but they cause too many false positives. Don't do it :)
   // /cookies? settings/i,
   // /cookies? preferences/i,
@@ -680,6 +683,7 @@ var DETECT_PATTERNS = [
   /\ben (?:naviguant|poursuivant)\b.{0,100}cookies/gi,
   /(?:en continuant.{0,100}cookie)|(?:cookie.{0,100}en continuant)/gi,
   /\ben (?:naviguant|poursuivant|continuant)\b.{0,100}confidentialité/gi,
+  { pattern: /\bchoisissez ce que (?:ce|notre) site peut (?:enregistrer|stocker)\b/gi, input: "popup" },
   // DE
   /wir.{0,100}verwenden.{0,100}cookies/gi,
   /wir.{0,100}und.{0,100}unsere.{0,100}partner/gi,
@@ -908,8 +912,8 @@ var DETECT_PATTERNS = [
   // e.g. "我們使用Cookies為您提供更好的體驗", "本网站使用 cookie", "我们利用cookies和类似的技术"
   /(?:我們|我们|網站|网站|本站)(?:會|会)?(?:使用|利用)\s?cookies?/gi,
   // Danish (DA)
-  // e.g. "vi bruger cookies", "hjemmesiden bruger cookies til at ...", "vi bruger nødvendige sessionscookies"
-  /\b(?:bruger|anvender|benytter) (?:\S+ ){0,2}?\S*cookies\b/gi,
+  // e.g. "vi bruger cookies", "hjemmesiden bruger cookies til at ...", "vi bruger nødvendige sessionscookies", "vi bruger vores egne og tredjepartscookies"
+  /\b(?:bruger|anvender|benytter) (?:\S+ ){0,3}?\S*cookies\b/gi,
   // Norwegian (NO)
   // e.g. "vi bruker informasjonskapsler", "kan vi bruke valgfrie informasjonskapsler", "nettstedet bruker cookies"
   /\b(?:vi|nettstedet|nettsiden|siden)\s+bruker?\s.{0,60}?(?:informasjonskapsler|cookies)/gi,
@@ -929,7 +933,9 @@ var DETECT_PATTERNS = [
   /(?:cookies?|μπισκ[οό]τα).{0,40}παρ[οό]μοιε[σς]\s+τεχνολογ/gi,
   /συγκατ[αά]θεσ[ηή].{0,60}(?:cookies?|μπισκ[οό]τ)/gi,
   /αποδοχ[ηή]\s+[οό]λων/gi,
-  /απ[οό]ρριψη\s+[οό]λων/gi
+  /απ[οό]ρριψη\s+[οό]λων/gi,
+  // Arabic "we use cookies" / "this site uses cookies"
+  /(?:نستخدم|يستخدم (?:هذا الموقع|موقعنا)) (?:\S+ ){0,2}(?:ملفات تعريف الارتباط|الكوكيز)/g
 ];
 var REJECT_PATTERNS_ENGLISH = [
   // e.g. "reject", "reject all", "reject all cookies", "reject cookie", "deny all", "refuse cookies", "decline", "disallow cookies",
@@ -1153,6 +1159,12 @@ var REJECT_PATTERNS_CHINESE = [
   // e.g. "拒绝", "拒绝所有", "全部拒绝", "拒絕所有 cookie"
   /^(全部|所有)?拒[绝絕](全部|所有)?\s?(cookies?)?$/
 ];
+var REJECT_PATTERNS_ARABIC = [
+  // "رفض" / "رفض الكل" / "رفض جميع ملفات تعريف الارتباط" (reject (all) (cookies)); \u0651 is an optional shadda
+  /^(رفض|ارفض)( (الكل\u0651?|الجميع|جميع ملفات تعريف الارتباط|ملفات تعريف الارتباط))?$/,
+  // "الضرورية فقط" / "قبول الضرورية فقط" / "ملفات تعريف الارتباط الضرورية فقط" (necessary only)
+  /^((قبول|السماح ب) ?)?(ملفات تعريف الارتباط )?(الضرورية|الضروري) فقط$/
+];
 var REJECT_PATTERNS = [
   ...REJECT_PATTERNS_ENGLISH,
   ...REJECT_PATTERNS_DUTCH,
@@ -1175,7 +1187,8 @@ var REJECT_PATTERNS = [
   ...REJECT_PATTERNS_TURKISH,
   ...REJECT_PATTERNS_INDONESIAN,
   ...REJECT_PATTERNS_JAPANESE,
-  ...REJECT_PATTERNS_CHINESE
+  ...REJECT_PATTERNS_CHINESE,
+  ...REJECT_PATTERNS_ARABIC
 ];
 var BUTTON_NEVER_MATCH_PATTERNS = [
   // text of several concatenated buttons, or popup body text rather than a button
@@ -1759,6 +1772,7 @@ var DETECT_PATTERN_LITERALS = [
   ["storing of cookies", "placed cookies"],
   [" on your device", "access and store "],
   ["we use "],
+  ["we only use "],
   ["out of "],
   ["out of the sale"],
   ["this website or its third"],
@@ -1777,6 +1791,7 @@ var DETECT_PATTERN_LITERALS = [
   ["accept or "],
   ["continue without accepting"],
   ["cookies "],
+  ["choose what "],
   ["utilisons"],
   ["cookies"],
   ["consentement"],
@@ -1812,6 +1827,7 @@ var DETECT_PATTERN_LITERALS = [
   ["naviguant", "poursuivant"],
   [],
   ["confidentialit\xE9"],
+  ["choisissez ce que "],
   ["verwenden"],
   ["partner"],
   ["zugriff auf informationen auf"],
@@ -2009,7 +2025,8 @@ var DETECT_PATTERN_LITERALS = [
   ["\u03C4\u03B5\u03C7\u03BD\u03BF\u03BB\u03BF\u03B3"],
   ["\u03C3\u03C5\u03B3\u03BA\u03B1\u03C4"],
   ["\u03B1\u03C0\u03BF\u03B4\u03BF\u03C7"],
-  ["\u03C1\u03C1\u03B9\u03C8\u03B7"]
+  ["\u03C1\u03C1\u03B9\u03C8\u03B7"],
+  ["\u0645\u0644\u0641\u0627\u062A \u062A\u0639\u0631\u064A\u0641 \u0627\u0644\u0627\u0631\u062A\u0628\u0627\u0637", "\u0627\u0644\u0643\u0648\u0643\u064A\u0632"]
 ];
 
 // lib/heuristic-prefilter.ts
@@ -2702,9 +2719,6 @@ var AutoConsentCMPBase = class {
   optIn() {
     throw new Error("Not Implemented");
   }
-  openCmp() {
-    throw new Error("Not Implemented");
-  }
   async test() {
     return Promise.resolve(true);
   }
@@ -2848,12 +2862,6 @@ var AutoConsentCMP = class extends AutoConsentCMPBase {
     const logsConfig = this.autoconsent.config.logs;
     logsConfig.lifecycle && console.log("Initiated optIn()", this.rule.optIn);
     return this._runRulesSequentially(this.rule.optIn, logsConfig.rulesteps);
-  }
-  async openCmp() {
-    if (!this.rule.openCmp?.length) {
-      return false;
-    }
-    return this._runRulesSequentially(this.rule.openCmp, this.autoconsent.config.logs.rulesteps);
   }
   async test() {
     if (this.hasSelfTest && this.rule.test) {
@@ -3027,9 +3035,6 @@ var AutoConsentHeuristicCMP = class extends AutoConsentCMPBase {
   optIn() {
     throw new Error("Not Implemented");
   }
-  openCmp() {
-    throw new Error("Not Implemented");
-  }
   async test() {
     const button = this.getTargetButton();
     if (button) {
@@ -3109,9 +3114,6 @@ var TrustArcTop = class extends AutoConsentCMPBase {
   async optIn() {
     this._optInDone = true;
     return await this.click(shortcutOptIn);
-  }
-  async openCmp() {
-    return true;
   }
   async test() {
     await this.wait(500);
@@ -4037,7 +4039,7 @@ function decodeNullableBoolean(value) {
   }
   return void 0;
 }
-function buildStrings(existingStrings, rules) {
+function buildStrings(existingStrings, rules, options = {}) {
   const usedStrings = /* @__PURE__ */ new Set();
   function collectStrings(step) {
     for (const [longKey] of compactedRuleSteps) {
@@ -4059,7 +4061,9 @@ function buildStrings(existingStrings, rules) {
     rule.detectCmp.forEach(collectStrings);
     rule.detectPopup.forEach(collectStrings);
     rule.optOut.forEach(collectStrings);
-    (rule.test || []).forEach(collectStrings);
+    if (options.selfTests !== false) {
+      (rule.test || []).forEach(collectStrings);
+    }
   });
   const strings = new Array(usedStrings.size).fill(void 0);
   existingStrings.slice(0, usedStrings.size).forEach((s, i) => {
@@ -4076,7 +4080,7 @@ function buildStrings(existingStrings, rules) {
   });
   return strings;
 }
-function encodeRules(rules, existingCompactRules) {
+function encodeRules(rules, existingCompactRules, options = {}) {
   rules.sort((a, b) => {
     const isGeneric = (r) => !r.runContext?.urlPattern;
     const isFrame = (r) => r.runContext?.frame === true;
@@ -4122,9 +4126,9 @@ function encodeRules(rules, existingCompactRules) {
   if (frameRuleEnd === -1) {
     frameRuleEnd = rules.length;
   }
-  const genericStrings = buildStrings(existingCompactRules?.s || [], rules.slice(0, genericRuleEnd));
-  const frameStrings = buildStrings(genericStrings, rules.slice(0, frameRuleEnd));
-  const strings = buildStrings(frameStrings.concat(existingCompactRules?.s.slice(frameStrings.length) || []), rules);
+  const genericStrings = buildStrings(existingCompactRules?.s || [], rules.slice(0, genericRuleEnd), options);
+  const frameStrings = buildStrings(genericStrings, rules.slice(0, frameRuleEnd), options);
+  const strings = buildStrings(frameStrings.concat(existingCompactRules?.s.slice(frameStrings.length) || []), rules, options);
   function encodeRuleStep(step) {
     const clonedStep = { ...step };
     if (step.comment) {
@@ -4159,7 +4163,8 @@ function encodeRules(rules, existingCompactRules) {
       r.detectCmp.map(encodeRuleStep),
       r.detectPopup.map(encodeRuleStep),
       r.optOut.map(encodeRuleStep),
-      (r.test || []).map(encodeRuleStep),
+      // the slot stays even when empty: decoders read it unconditionally
+      options.selfTests === false ? [] : (r.test || []).map(encodeRuleStep),
       r.intermediate !== void 0 ? { intermediate: r.intermediate } : {}
     ];
   });
