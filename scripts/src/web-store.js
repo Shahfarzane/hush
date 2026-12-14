@@ -97,10 +97,18 @@ export const fetchStatus = async ({ key, itemId, fetchImpl = fetch }) =>
     itemUrl(itemId, "fetchStatus"),
   );
 
-// Upload, wait out an asynchronous upload, then submit for review. An upload
-// the store rejects stops before submitting. Returns the publish response,
-// whose state is PENDING_REVIEW once submitted.
-export const publish = async ({
+// A submission in these states blocks a new upload until it is cancelled.
+const WAITING = new Set(["PENDING_REVIEW", "STAGED"]);
+
+// Upload, wait out an asynchronous upload, then submit for review as a staged
+// publish: once Google approves it, it waits until someone presses Publish in
+// the developer dashboard (for 30 days, after which it turns back into a
+// draft), so nothing goes live by itself. A submission still in review or
+// staged is cancelled first, so the newest upload is the one that waits. An
+// upload the store rejects stops before submitting. Returns the publish
+// response, whose state is PENDING_REVIEW once submitted, with `replaced`
+// naming the cancelled submission's state and version, or null.
+export const submit = async ({
   key,
   itemId,
   zip,
@@ -108,6 +116,26 @@ export const publish = async ({
   wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 }) => {
   const token = await accessToken(key, fetchImpl);
+  const waiting = (await api(
+    fetchImpl,
+    token,
+    "GET",
+    itemUrl(itemId, "fetchStatus"),
+  )).submittedItemRevisionStatus;
+  let replaced = null;
+  if (WAITING.has(waiting?.state)) {
+    await api(
+      fetchImpl,
+      token,
+      "POST",
+      itemUrl(itemId, "cancelSubmission"),
+      {},
+    );
+    replaced = {
+      state: waiting.state,
+      version: waiting.distributionChannels?.[0]?.crxVersion ?? null,
+    };
+  }
   const upload = await api(
     fetchImpl,
     token,
@@ -128,5 +156,12 @@ export const publish = async ({
   if (state !== "SUCCEEDED") {
     throw new Error(`upload ended ${state}: ${JSON.stringify(upload)}`);
   }
-  return api(fetchImpl, token, "POST", itemUrl(itemId, "publish"), {});
+  const submitted = await api(
+    fetchImpl,
+    token,
+    "POST",
+    itemUrl(itemId, "publish"),
+    { publishType: "STAGED_PUBLISH" },
+  );
+  return { ...submitted, replaced };
 };

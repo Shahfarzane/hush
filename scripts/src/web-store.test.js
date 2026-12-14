@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   fetchStatus,
-  publish,
   PUBLISHER_ID,
   SCOPE,
   signedAssertion,
+  submit,
 } from "./web-store.js";
 
 // A throwaway key in the shape of a Google service account JSON key. No
@@ -93,47 +93,91 @@ test("Status trades the assertion for a token, then reads the item", async () =>
   assert.deepEqual(calls[1].headers.Authorization, "Bearer t1");
 });
 
-test("Publish uploads, waits out an async upload, then submits", async () => {
+const noWait = () => Promise.resolve();
+const requests = (calls) =>
+  calls.slice(1).map((call) => `${call.method} ${call.url}`);
+const uploadUrl =
+  `https://chromewebstore.googleapis.com/upload/v2/publishers/${PUBLISHER_ID}/items/${itemId}:upload`;
+
+test("Submit uploads, waits out an async upload, then submits it staged", async () => {
   const zip = new Uint8Array([80, 75, 3, 4]);
   const { calls, fetchImpl } = fakeStore([
     { access_token: "t1" },
+    // A rejected submission does not block an upload, so it stays.
+    { itemId, submittedItemRevisionStatus: { state: "REJECTED" } },
     { uploadState: "IN_PROGRESS" },
     { lastAsyncUploadState: "SUCCEEDED" },
     { state: "PENDING_REVIEW", itemId },
   ]);
-  const result = await publish({
-    key,
-    itemId,
-    zip,
-    fetchImpl,
-    wait: () => Promise.resolve(),
-  });
-  assert.deepEqual(result.state, "PENDING_REVIEW");
-  assert.deepEqual(calls.slice(1).map((call) => `${call.method} ${call.url}`), [
-    `POST https://chromewebstore.googleapis.com/upload/v2/publishers/${PUBLISHER_ID}/items/${itemId}:upload`,
+  const result = await submit({ key, itemId, zip, fetchImpl, wait: noWait });
+  assert.deepEqual(result, { state: "PENDING_REVIEW", itemId, replaced: null });
+  assert.deepEqual(requests(calls), [
+    `GET ${item}:fetchStatus`,
+    `POST ${uploadUrl}`,
     `GET ${item}:fetchStatus`,
     `POST ${item}:publish`,
   ]);
-  assert.deepEqual(calls[1].body, zip);
-  assert.deepEqual(calls[1].headers["Content-Type"], "application/zip");
-  assert.deepEqual(calls[3].body, "{}");
+  assert.deepEqual(calls[2].body, zip);
+  assert.deepEqual(calls[2].headers["Content-Type"], "application/zip");
+  assert.deepEqual(JSON.parse(calls[4].body), {
+    publishType: "STAGED_PUBLISH",
+  });
 });
 
-test("Publish stops before submitting a rejected upload", async () => {
+for (const state of ["PENDING_REVIEW", "STAGED"]) {
+  test(`Submit cancels a submission that is ${state} before uploading`, async () => {
+    const { calls, fetchImpl } = fakeStore([
+      { access_token: "t1" },
+      {
+        itemId,
+        submittedItemRevisionStatus: {
+          state,
+          distributionChannels: [{
+            deployPercentage: 100,
+            crxVersion: "1.0.300",
+          }],
+        },
+      },
+      {},
+      { uploadState: "SUCCEEDED" },
+      { state: "PENDING_REVIEW", itemId },
+    ]);
+    const result = await submit({
+      key,
+      itemId,
+      zip: new Uint8Array([1]),
+      fetchImpl,
+      wait: noWait,
+    });
+    assert.deepEqual(result.replaced, { state, version: "1.0.300" });
+    assert.deepEqual(requests(calls), [
+      `GET ${item}:fetchStatus`,
+      `POST ${item}:cancelSubmission`,
+      `POST ${uploadUrl}`,
+      `POST ${item}:publish`,
+    ]);
+  });
+}
+
+test("Submit stops before submitting a rejected upload", async () => {
   const { calls, fetchImpl } = fakeStore([
     { access_token: "t1" },
+    { itemId },
     { uploadState: "FAILED" },
   ]);
   await assert.rejects(
     () =>
-      publish({
+      submit({
         key,
         itemId,
         zip: new Uint8Array([1]),
         fetchImpl,
-        wait: () => Promise.resolve(),
+        wait: noWait,
       }),
     { message: /upload ended FAILED/ },
   );
-  assert.deepEqual(calls.length, 2);
+  assert.deepEqual(requests(calls), [
+    `GET ${item}:fetchStatus`,
+    `POST ${uploadUrl}`,
+  ]);
 });

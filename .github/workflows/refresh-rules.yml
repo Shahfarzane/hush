@@ -5,8 +5,9 @@ name: Rule refresh
 # open (or update) one pull request with the result. When the app builds and
 # tests pass on that commit and no corpus site does worse than before, it
 # merges the pull request, tags the next version and starts the release:
-# TestFlight's internal group and a draft GitHub Release. Publishing the
-# draft (DMG, Chrome) stays with a person, after the release gate. A site
+# TestFlight's internal group, a draft GitHub Release and a staged Chrome Web
+# Store submission. Publishing the draft (DMG) and the staged Chrome version
+# stays with a person, after the release gate. A site
 # that did worse holds the merge for a person and fails the run. A pull
 # request that changes this pipeline runs it without pushing anything.
 on:
@@ -217,4 +218,4 @@ jobs:
           git tag -a "$next" -m "Hush Extra $next" "$commit"
           git push origin "refs/tags/$next"
           gh workflow run release.yml --ref "$next"
-          echo "Merged #$NUMBER and tagged $next. The release run uploads it to TestFlight's internal group and drafts the GitHub Release; publishing the draft ships the DMG and Chrome." >> "$GITHUB_STEP_SUMMARY"
+          echo "Merged #$NUMBER and tagged $next. The release run uploads it to TestFlight's internal group, drafts the GitHub Release and submits Chrome for review, staged; publishing the draft ships the DMG, and Publish in the Chrome Web Store dashboard ships Chrome." >> "$GITHUB_STEP_SUMMARY"

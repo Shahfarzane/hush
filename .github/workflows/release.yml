@@ -2,11 +2,12 @@ name: Release
 
 # TestFlight first, public second. Pushing a version tag (v1.2.0) builds the
 # notarized DMG, uploads both apps to TestFlight with the same build number,
-# and attaches the DMG to a draft GitHub Release. Only the internal TestFlight
-# group gets the build; the release gate runs on it. Publishing the draft
-# (from the GitHub site or `gh release edit <tag> --draft=false`, as a person:
-# GitHub starts no workflow for its own token) makes the DMG public and runs
-# the Chrome job, which submits the same tag to the Chrome Web Store. A run
+# attaches the DMG to a draft GitHub Release, and submits the same tag to the
+# Chrome Web Store as a staged publish. Only the internal TestFlight group
+# gets the build; the release gate runs on it. After the gate a person ships
+# each store: publishing the draft (on the GitHub site or with
+# `gh release edit <tag> --draft=false`) makes the DMG public, and Publish in
+# the Chrome Web Store dashboard puts the reviewed Chrome version live. A run
 # started by hand on a version tag releases that tag the same way; the weekly
 # rule refresh starts one after tagging, since a tag it pushes starts no
 # workflow. A manual run on a branch is a dry run: it keeps the DMG and the
@@ -15,8 +16,6 @@ name: Release
 on:
   push:
     tags: ["v*"]
-  release:
-    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -25,8 +24,6 @@ permissions:
 jobs:
   release:
     name: DMG and TestFlight
-    # Publishing the draft only runs the Chrome job below.
-    if: github.event_name != 'release'
     runs-on: xcode-27
     # The signing secrets live in this environment, which only master and
     # version tags can use.
@@ -128,7 +125,7 @@ jobs:
           TESTFLIGHT_DESTINATION: ${{ startsWith(github.ref, 'refs/tags/v') && 'upload' || 'export' }}
         run: make testflight SIGNING=manual TESTFLIGHT_DESTINATION="$TESTFLIGHT_DESTINATION" ASC_KEY_PATH="$RUNNER_TEMP/AuthKey.p8" ASC_KEY_ID="$ASC_KEY_ID" ASC_ISSUER_ID="$ASC_ISSUER_ID"
       # A draft is not public; publishing it after the release gate is what
-      # ships the DMG and starts the Chrome submission.
+      # ships the DMG.
       - name: Draft the release
         if: startsWith(github.ref, 'refs/tags/v')
         env:
@@ -140,16 +137,11 @@ jobs:
           security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
           rm -f "$RUNNER_TEMP/AuthKey.p8" "$RUNNER_TEMP/identity.p12" "$RUNNER_TEMP/profile.provisionprofile"
 
-  # Runs when the draft release is published (the release job is skipped
-  # then) and after a dry run's release job; never for the tag itself.
-  # A store refusal (a version still in review, say) can be re-run alone.
+  # Runs once the DMG and TestFlight uploads succeed, so a tag that failed
+  # there never reaches the store. A store refusal can be re-run alone.
   chrome:
     name: Chrome Web Store
     needs: release
-    if: >-
-      !failure() && !cancelled() &&
-      (github.event_name == 'release' ||
-      (github.event_name == 'workflow_dispatch' && !startsWith(github.ref, 'refs/tags/v')))
     runs-on: ubuntu-latest
     environment: release
     permissions:
@@ -175,20 +167,24 @@ jobs:
           name: Hush-Extra-chrome
           path: ${{ env.ZIP }}
           if-no-files-found: error
-      # Publishing the release uploads the zip and submits it; Google reviews
-      # it and then publishes it by itself. A manual run reads the item's
-      # status instead, which proves the key still works.
-      - name: Chrome Web Store (submit on published releases, status only on manual runs)
+      # A version tag uploads the zip and submits it staged: Google reviews
+      # it while the release gate runs, and it goes live only when a person
+      # presses Publish in the developer dashboard. A submission still in
+      # review or staged from an earlier tag is replaced. A branch run reads
+      # the item's status instead, which proves the key still works.
+      - name: Chrome Web Store (staged submission for version tags, status only on branches)
         env:
           CWS_KEY_JSON: ${{ secrets.CWS_SERVICE_ACCOUNT_KEY }}
+          # The same test as the TestFlight upload's.
+          VERSION_TAG: ${{ startsWith(github.ref, 'refs/tags/v') }}
         run: |
           umask 077
           printf '%s' "$CWS_KEY_JSON" > "$RUNNER_TEMP/cws-key.json"
           export CWS_SERVICE_ACCOUNT_KEY="$RUNNER_TEMP/cws-key.json"
-          if [ "$GITHUB_EVENT_NAME" = release ]; then
-            node scripts/chrome-publish.js publish "$ZIP"
+          if [ "$VERSION_TAG" = true ]; then
+            node scripts/chrome-submit.js submit "$ZIP"
           else
-            node scripts/chrome-publish.js status
+            node scripts/chrome-submit.js status
           fi
       - name: Remove the key
         if: always()
