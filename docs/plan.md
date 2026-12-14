@@ -387,6 +387,10 @@ Each phase ends in a commit that builds and passes its verification.
 - A tag pushed with the workflow token starts no workflow, but a dispatch does, so `release.yml` treats a run on a `v*` tag as a release (upload, draft) and keeps runs on branches as dry runs. The `release` environment already allows `v*` tags.
 - The app's version string stays 1.0 and build numbers come from the tag's time, so a tag is all a release needs. TestFlight installs internal builds by itself, so a weekly build reaches Shahin's devices without a step from him; quitting Safari before it lands avoids the toolbar loss seen on 2026-11-05.
 
+**Staged Chrome submissions (Shahin, 2026-12-14)**
+- v1.0.9, the first release this pipeline made, reached TestFlight and a draft on its own, but Chrome waited for the draft to be published, and Google's review only started then. Shahin wanted Chrome uploaded by the release too, with his approval as the last step, given in the Chrome Web Store dashboard rather than through the GitHub draft.
+- The tag run's Chrome job now submits with `publishType: STAGED_PUBLISH` (Chrome Web Store API v2): Google reviews it while the release gate runs on TestFlight, and an approved version waits, for up to 30 days, until Publish in the dashboard. Publishing the GitHub draft only ships the DMG, and the `release: published` trigger is gone. Before uploading, a submission still in review or staged is cancelled, so the newest tag is the one that waits. `make chrome_publish` became `make chrome_submit` and stages the same way.
+
 **MarkIt and Lizard (2026-12-11)**
 - Shahin saw both banners stay up in Safari on his iPhone. Each site wrote its own banner, so neither engine knows it and the Fanboy list does not hide it; the corpus read both as unanswered on master. autoconsent's heuristic in `reject` mode (off in Hush) answers neither: MarkIt's wording ("May we measure our ads?") matches none of its cookie patterns, and Lizard has no reject button.
 - mark-it.co: a bottom bar, `section[aria-label='Cookie choice']`, with Reject and Accept, about measuring ads only. Reject stores `mk_consent=denied`, Accept `granted`.

@@ -1,18 +1,20 @@
 // The Chrome Web Store item through its API:
-//   chrome-publish.js status        its live and submitted revisions
-//   chrome-publish.js publish <zip> upload the zip, then submit it for review
+//   chrome-submit.js status        its live and submitted revisions
+//   chrome-submit.js submit <zip>  upload the zip and submit it for review,
+//                                  staged: it goes live only when someone
+//                                  presses Publish in the developer dashboard
 // CWS_SERVICE_ACCOUNT_KEY is the path of the service account's JSON key
-// (`make chrome_publish` reads it from 1Password DEV with op-agents).
+// (`make chrome_submit` reads it from 1Password DEV with op-agents).
 import { readFileSync } from "node:fs";
 import { STORE_EXTENSION_ID } from "./src/chrome.js";
-import { fetchStatus, publish } from "./src/web-store.js";
+import { fetchStatus, submit } from "./src/web-store.js";
 
 const [command, zipPath] = process.argv.slice(2);
 if (
-  !["status", "publish"].includes(command) ||
-  (command === "publish" && !zipPath)
+  !["status", "submit"].includes(command) ||
+  (command === "submit" && !zipPath)
 ) {
-  console.error("usage: chrome-publish.js status | publish <zip>");
+  console.error("usage: chrome-submit.js status | submit <zip>");
   process.exit(2);
 }
 const key = JSON.parse(
@@ -28,5 +30,5 @@ const result = command === "status"
     takenDown: status.takenDown ?? false,
     warned: status.warned ?? false,
   }))
-  : await publish({ key, itemId, zip: readFileSync(zipPath) });
+  : await submit({ key, itemId, zip: readFileSync(zipPath) });
 console.log(JSON.stringify(result, null, 2));

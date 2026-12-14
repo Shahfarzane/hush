@@ -174,21 +174,22 @@ chrome_store:
 # JSON key: the 1Password DEV document "Chrome Web Store API service account",
 # read with op-agents into a temp folder that is removed on exit.
 # chrome_store_status: its live and submitted revisions.
-# chrome_publish: builds chrome_store, uploads it and submits it for review;
-# it goes live by itself after review.
+# chrome_submit: builds chrome_store, uploads it and submits it for review,
+# staged: after review it waits for Publish in the developer dashboard. It
+# replaces a submission still in review or staged.
 CWS_KEY_ITEM = Chrome Web Store API service account
-CWS_PUBLISH = node scripts/chrome-publish.js
+CWS_CLI = node scripts/chrome-submit.js
 
 chrome_store_status:
 	@dir=$$(mktemp -d) && trap 'rm -rf "$${dir:?}"' EXIT && \
 	op-agents document get "$(CWS_KEY_ITEM)" --vault DEV --out-file "$$dir/key.json" --force >/dev/null && \
-	CWS_SERVICE_ACCOUNT_KEY="$$dir/key.json" $(CWS_PUBLISH) status
+	CWS_SERVICE_ACCOUNT_KEY="$$dir/key.json" $(CWS_CLI) status
 
-chrome_publish:
+chrome_submit:
 	out=$$($(MAKE) --silent chrome_store) && zip=$$(printf '%s\n' "$$out" | tail -1) && \
 	dir=$$(mktemp -d) && trap 'rm -rf "$${dir:?}"' EXIT && \
 	op-agents document get "$(CWS_KEY_ITEM)" --vault DEV --out-file "$$dir/key.json" --force >/dev/null && \
-	CWS_SERVICE_ACCOUNT_KEY="$$dir/key.json" $(CWS_PUBLISH) publish "$$zip"
+	CWS_SERVICE_ACCOUNT_KEY="$$dir/key.json" $(CWS_CLI) submit "$$zip"
 
 # The native messaging host Chrome and Helium start to read and write the
 # app's settings, built from the app's own settings code. It opens the
