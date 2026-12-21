@@ -81,7 +81,7 @@ function getHidingStyle(method) {
 function hideElements(styleEl, selector, method = "display") {
   const rule = `${selector} { ${getHidingStyle(method)} } `;
   if (styleEl instanceof HTMLStyleElement) {
-    styleEl.innerText += rule;
+    styleEl.textContent += rule;
     return selector.length > 0;
   }
   return false;
@@ -91,13 +91,13 @@ function appendStylesheetRule(styleEl, cssRule, marker) {
     return false;
   }
   const markerComment = marker ? `/* autoconsent:${marker} */` : "";
-  if (markerComment && styleEl.innerText.includes(markerComment)) {
+  if (markerComment && styleEl.textContent?.includes(markerComment)) {
     return true;
   }
-  if (!markerComment && styleEl.innerText.includes(cssRule.trim())) {
+  if (!markerComment && styleEl.textContent?.includes(cssRule.trim())) {
     return true;
   }
-  styleEl.innerText += `${markerComment}${markerComment ? " " : ""}${cssRule} `;
+  styleEl.textContent += `${markerComment}${markerComment ? " " : ""}${cssRule} `;
   return true;
 }
 async function waitFor(predicate, maxTimes, interval) {
@@ -157,9 +157,11 @@ function normalizeConfig(providedConfig) {
     },
     performanceLoggingEnabled: false,
     heuristicPopupSearchTimeout: 100,
+    detectionBatchSize: 25,
     enableHeuristicHitTest: false,
-    heuristicMode: "off"
+    heuristicMode: "off",
     // heuristic disabled by default
+    detectMultipleCmps: false
   };
   const updatedConfig = copyObject(defaultConfig);
   for (const key of Object.keys(defaultConfig)) {
@@ -168,6 +170,14 @@ function normalizeConfig(providedConfig) {
     }
   }
   return updatedConfig;
+}
+function yieldToMain() {
+  const scheduler = globalThis.scheduler;
+  if (scheduler?.postTask) {
+    return scheduler.postTask(() => {
+    }, { priority: "user-visible" });
+  }
+  return new Promise((resolve) => setTimeout(resolve, 0));
 }
 function scheduleWhenIdle(callback, timeout = 500) {
   if (globalThis.requestIdleCallback) {
@@ -318,6 +328,13 @@ var snippets = {
     return true;
   },
   EVAL_BIGCOMMERCE_CONSENT_MANAGER_DETECT: () => !!(window.consentManager && window.consentManager.version),
+  EVAL_BOBSWATCHES_DENY: () => {
+    if (!window.BWConsent) return false;
+    window.BWConsent.deny("banner_dismissed");
+    return true;
+  },
+  // Rocket Loader re-fires DOMContentLoaded, which re-opens the dialog; wait until it has finished
+  EVAL_BOBSWATCHES_READY: () => document.readyState === "complete" && (!window.__cfQR || !!window.__cfRLUnblockHandlers),
   EVAL_BORLABS_0: () => !JSON.parse(
     decodeURIComponent(
       document.cookie.split(";").find((c) => c.indexOf("borlabs-cookie") !== -1).split("=", 2)[1]
@@ -346,6 +363,8 @@ var snippets = {
     return true;
   },
   EVAL_COOKIE_LAW_INFO_DETECT: () => !!window.CLI,
+  // plugin 1.5.x has no window.CLI; the script check covers pages where it failed to load
+  EVAL_COOKIE_LAW_INFO_LEGACY_DETECT: () => !window.CLI && (typeof window.cli_show_cookiebar === "function" || !!document.querySelector('script[src*="cookielawinfo"]')),
   EVAL_COOKIEFIRST_0: () => ((o) => o.performance === false && o.functional === false && o.advertising === false)(
     JSON.parse(
       decodeURIComponent(
@@ -384,6 +403,11 @@ var snippets = {
   }) || true,
   EVAL_ETSY_1: () => document.querySelector(".gdpr-overlay-view button[data-wt-overlay-close]").click() || true,
   EVAL_EZOIC_0: () => ezCMP.handleAcceptAllClick(),
+  // the sticky banner's close icon is an SVG, which has no click() method
+  EVAL_FAPHOUSE_STICKY_CLOSE: () => {
+    document.querySelector(".manage-cookie-sticky-banner .icon_close")?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    return !document.querySelector(".manage-cookie-sticky-banner");
+  },
   EVAL_FIDES_DETECT_POPUP: () => window.Fides?.initialized,
   // Zero while the embedding page still keeps the consent iframe collapsed.
   EVAL_IFRAME_SHOWN: () => window.innerHeight > 0,
@@ -395,6 +419,7 @@ var snippets = {
     const consent = window.Shopify.customerPrivacy.currentVisitorConsent();
     return consent.marketing === "no" && consent.analytics === "no";
   },
+  EVAL_KOODOMOBILE_TEST: () => decodeURIComponent(atob(document.cookie.match(/cookieAcknowledge2=([^;]+)/)[1])).includes('"analytics_storage":"denied"'),
   EVAL_KROWN_COOKIE_BANNER_TEST: () => localStorage.getItem("krown-cookie-banner") === "true",
   // the decline handler listens for mouseup/touchend, which element.click() does not dispatch
   EVAL_LETHPOLYTECH_DECLINE: () => document.querySelector(".consent-banner .cookie-decline").dispatchEvent(new MouseEvent("mouseup", { bubbles: true, cancelable: true, view: window })) || true,
@@ -680,6 +705,8 @@ var DETECT_PATTERNS = [
   /\baccepter (?:&|et) fermer\b/gi,
   // up to two qualifiers, as in English: "nous utilisons nos propres cookies", "nous utilisons des cookies tiers"
   /\b(?:on utilise|nous utilisons)(?: \S+){0,2} cookies\b/gi,
+  // "ce site utilise les cookies nécessaires à son fonctionnement"
+  /\b(?:ce|notre) site (?:web |internet )?utilise (?:les |des )?cookies\b/gi,
   /\ben (?:naviguant|poursuivant)\b.{0,100}cookies/gi,
   /(?:en continuant.{0,100}cookie)|(?:cookie.{0,100}en continuant)/gi,
   /\ben (?:naviguant|poursuivant|continuant)\b.{0,100}confidentialité/gi,
@@ -819,7 +846,8 @@ var DETECT_PATTERNS = [
   /strona.{0,50} używa (ciasteczek|cookie)/gi,
   /ta strona korzysta z ciasteczek/gi,
   /uzyskujemy dostęp i przechowujemy informacje na urządzeniu/gi,
-  /używa(?:ją)? plik[ió]w? cookie/gi,
+  // "używa skryptów (np. plików cookie)" (uses scripts (e.g. cookies))
+  /używa(?:ją)? (?:\S+ ){0,2}plik[ió]w? cookie/gi,
   /używamy plików.{0,20}cookie/gi,
   /(użyci[ea]|używani[ea]|wykorzystywani[ea]|stosowani[ea]) (ciasteczek|plików cookie)/gi,
   /wykorzystują .{0,100}cookie/gi,
@@ -919,6 +947,9 @@ var DETECT_PATTERNS = [
   /\b(?:vi|nettstedet|nettsiden|siden)\s+bruker?\s.{0,60}?(?:informasjonskapsler|cookies)/gi,
   /\bvi benytter(?: \S+)? (?:cookies|informasjonskapsler)\b/gi,
   /\bbruk av (?:cookies|informasjonskapsler)\b/gi,
+  // Finnish (FI)
+  // e.g. "käytämme evästeitä", "hyödynnämme sivustolla evästeitä", "sivusto käyttää evästeitä"; no \b next to "ä"
+  /(?:käytämme|hyödynnämme|käyttää|hyödyntää|käytetään) (?:\S+ ){0,3}evästeit/gi,
   // Turkish (TR): the verb comes last, hence the long gap; [ıI]/[iİ] match capitals, where the i flag pairs neither
   // e.g. "çerezler kullanıyoruz", "tanımlama bilgilerini ... için kullanıyoruz"; the verb endings skip "Kullanım Koşulları"
   /(?:çerez|cookie|tan[ıI]mlama b[iİ]lg[iİ])[^.]{0,200}(?:kullan|yararlan|faydalan)(?:[ıI]yor|makta|[ıI]lmakta|[ıI]l[ıI]yor|[ıI]l[ıI]r|[ıI]r)/gi,
@@ -1093,6 +1124,12 @@ var REJECT_PATTERNS_NORWEGIAN = [
   // "nei" / "nei takk" (no thanks)
   /^nei(,?\s+takk)?$/is
 ];
+var REJECT_PATTERNS_FINNISH = [
+  // "hylkää" / "hylkää kaikki (evästeet)" / "kiellä kaikki" (reject (all) (cookies))
+  /^(hylkää|kiellä)(\s+kaikki)?(\s+(valinnaiset\s+)?evästeet)?$/is,
+  // "(salli/hyväksy/käytä) vain välttämättömät (evästeet)" ((allow/accept/use) only necessary (cookies))
+  /^((salli|hyväksy|käytä)\s+)?vain\s+(välttämättömät|välttämättömiä|pakolliset|tarpeelliset)(\s+(evästeet|evästeitä))?$/is
+];
 var REJECT_PATTERNS_GREEK = [
   // απόρριψη / απορρίπτω / απόρριψε (reject); not "απόρρητο" (privacy)
   /(^|\s)απ[οό]ρρ[ιί](ψ|πτ)/is,
@@ -1176,6 +1213,7 @@ var REJECT_PATTERNS = [
   ...REJECT_PATTERNS_SWEDISH,
   ...REJECT_PATTERNS_DANISH,
   ...REJECT_PATTERNS_NORWEGIAN,
+  ...REJECT_PATTERNS_FINNISH,
   ...REJECT_PATTERNS_GREEK,
   ...REJECT_PATTERNS_CATALAN,
   ...REJECT_PATTERNS_GALICIAN,
@@ -1527,7 +1565,9 @@ var ACCEPT_PATTERNS = [
   // Italian (IT)
   "accetta",
   "accetta tutti i cookie",
-  "accetto tutti i cookie"
+  "accetto tutti i cookie",
+  // Finnish (FI), e.g. "hyväksy", "hyväksy kaikki", "salli kaikki evästeet"
+  /^(hyväksy|salli)(\s+kaikki)?(\s+evästeet)?$/is
 ];
 var ACKNOWLEDGE_PATTERNS = [
   // close / dismiss the banner/dialog/message (multilingual). The negative lookahead avoids
@@ -1824,6 +1864,7 @@ var DETECT_PATTERN_LITERALS = [
   ["les cookies nous permettent", "nos partenaires et nous"],
   ["accepter "],
   ["on utilise", "nous utilisons"],
+  ["utilise "],
   ["naviguant", "poursuivant"],
   [],
   ["confidentialit\xE9"],
@@ -2018,6 +2059,7 @@ var DETECT_PATTERN_LITERALS = [
   ["informasjonskapsler", "cookies"],
   ["vi benytter"],
   ["bruk av "],
+  ["ev\xE4steit"],
   ["kullan", "yararlan", "faydalan"],
   ["kulland"],
   ["\xE7erez "],
@@ -3082,7 +3124,7 @@ var TrustArcTop = class extends AutoConsentCMPBase {
     return false;
   }
   async detectCmp() {
-    const result = this.elementExists(`${cookieSettingsButton},${bannerContainer}`);
+    const result = this.elementExists(cookieSettingsButton) || this.elementExists(bannerContainer);
     if (result) {
       this._shortcutButton = document.querySelector(shortcutOptOut);
     }
@@ -3397,7 +3439,7 @@ var Evidon = class extends AutoConsentCMPBase {
     return false;
   }
   async detectCmp() {
-    return this.elementExists("#_evidon_banner, #_evidon-barrier-wrapper");
+    return this.elementExists("#_evidon_banner") || this.elementExists("#_evidon-barrier-wrapper");
   }
   async detectPopup() {
     return this.elementVisible("#_evidon_banner, #_evidon-barrier-wrapper #_evidon-banner", "any");
@@ -3734,10 +3776,12 @@ var Admiral = class extends AutoConsentCMPBase {
   }
   getVrmNotice() {
     return Array.from(document.querySelectorAll("body > div")).find((element) => {
+      if (getComputedStyle(element).position !== "fixed") {
+        return false;
+      }
       const text = element.innerText || "";
       const rect = element.getBoundingClientRect();
-      const style = getComputedStyle(element);
-      return style.position === "fixed" && rect.width > 0 && rect.height > 0 && text.includes("Your Privacy") && text.includes("VRM") && text.includes("Admiral");
+      return rect.width > 0 && rect.height > 0 && text.includes("Your Privacy") && text.includes("VRM") && text.includes("Admiral");
     });
   }
   isVisibleElement(element) {
@@ -4001,7 +4045,7 @@ var DomActions = class {
         observer.disconnect();
         resolve(true);
       });
-      observer.observe(node[0], {
+      observer.observe(node[0] === document.documentElement ? document : node[0], {
         subtree: true,
         childList: true,
         attributes: true
@@ -4353,8 +4397,19 @@ function filterCMPs(rules, config) {
     (config.enableGeneratedRules || !cmp.name.startsWith("auto_"));
   });
 }
+async function timeBatch(cmpDetections, start) {
+  let end = performance.now();
+  for (const check of cmpDetections) {
+    check.then(() => {
+      end = performance.now();
+    });
+  }
+  await yieldToMain();
+  return end - start;
+}
 var _config;
 var AutoConsent = class {
+  // the background check started after the first successful opt-out
   constructor(sendContentMessage, config = null, declarativeRules = null) {
     this.id = getRandomID();
     this.rules = [];
@@ -4590,7 +4645,11 @@ var AutoConsent = class {
         ruleGroup.map((r) => r.name)
       );
       this.config.performanceLoggingEnabled && performance.mark(`findCmpStage_${stageName}`);
-      await Promise.all(ruleGroup.map(runDetectCmp));
+      if (stageName === "generic") {
+        await this.runGenericStage(stageName, ruleGroup, runDetectCmp);
+      } else {
+        await Promise.all(ruleGroup.map(runDetectCmp));
+      }
       this.config.performanceLoggingEnabled && performance.mark(`findCmpStageEnd_${stageName}`);
       this.config.performanceLoggingEnabled && performance.measure(`findCmp_${stageName}`, `findCmpStage_${stageName}`, `findCmpStageEnd_${stageName}`);
       if (foundCMPs.length > 0) {
@@ -4612,6 +4671,32 @@ var AutoConsent = class {
       return this.findCmp(retries - 1);
     }
     return foundCMPs;
+  }
+  /**
+   * Run the generic stage's detectCmp checks in batches of config.detectionBatchSize rules, yielding to the event loop
+   * between batches, so a large ruleset doesn't block the page in one long task. Checks in a batch start together and are
+   * not awaited, so a check that waits on a timer or an eval doesn't hold up later batches. In a hidden document, where
+   * timers are throttled, there is no pause. With detectionBatchSize 0, every check starts at once, in one task.
+   */
+  async runGenericStage(stageName, ruleGroup, runDetectCmp) {
+    const batchSize = this.config.detectionBatchSize > 0 ? this.config.detectionBatchSize : ruleGroup.length;
+    const stageStart = performance.now();
+    const checks = [];
+    const batchTimes = [];
+    for (let i = 0; i < ruleGroup.length; i += batchSize) {
+      if (i > 0 && document.visibilityState !== "hidden") {
+        await yieldToMain();
+      }
+      const batchStart = performance.now();
+      const batch = ruleGroup.slice(i, i + batchSize).map(runDetectCmp);
+      checks.push(...batch);
+      this.config.performanceLoggingEnabled && batchTimes.push(timeBatch(batch, batchStart));
+    }
+    await Promise.all(checks);
+    if (this.config.performanceLoggingEnabled) {
+      const longestBatch = Math.max(0, ...await Promise.all(batchTimes));
+      performance.measure(`findCmpBlocking_${stageName}`, { start: stageStart, duration: longestBatch });
+    }
   }
   detectHeuristics() {
     if (this.config.enableHeuristicDetection) {
@@ -4718,8 +4803,43 @@ var AutoConsent = class {
     } else {
       this.updateState({ lifecycle: optOutResult ? "optOutSucceeded" : "optOutFailed" });
     }
+    if (optOutResult && this.config.detectMultipleCmps && this.foundCmp && this.foundCmp.name !== "funding-choices" && isTopFrame() && !this.fundingChoicesCheck) {
+      this.fundingChoicesCheck = this.optOutFundingChoices(this.foundCmp);
+    }
     this.restoreFocus();
     return optOutResult;
+  }
+  /**
+   * Opt out of a Funding Choices dialog left on screen after another CMP's opt-out.
+   * It sends no messages, and its result does not change the first CMP's result.
+   */
+  async optOutFundingChoices(handledCmp) {
+    const ruleName = "funding-choices";
+    const waitAttempts = 11;
+    const waitInterval = 500;
+    const logsConfig = this.config.logs;
+    const fundingChoices = this.rules.find((cmp) => cmp.name === ruleName);
+    if (!fundingChoices) {
+      return;
+    }
+    try {
+      let isOpen = false;
+      for (let attempt = 0; attempt < waitAttempts && !isOpen; attempt++) {
+        if (attempt > 0) {
+          await this.domActions.wait(waitInterval);
+        }
+        isOpen = await fundingChoices.detectCmp() && await fundingChoices.detectPopup();
+      }
+      if (!isOpen) {
+        logsConfig.lifecycle && console.log(`no ${ruleName} popup after ${handledCmp.name} opt-out`);
+        return;
+      }
+      logsConfig.lifecycle && console.log(`CMP ${ruleName}: opt out after ${handledCmp.name} on ${window.location.href}`);
+      const result = await fundingChoices.optOut();
+      logsConfig.lifecycle && console.log(`${ruleName}: opt out result ${result}`);
+    } catch (e) {
+      logsConfig.errors && console.warn(`error opting out of ${ruleName}`, e);
+    }
   }
   async doOptIn() {
     const logsConfig = this.config.logs;
@@ -4875,6 +4995,7 @@ var AutoConsent = class {
       findCmpSiteSpecific: getRoundedPerformanceEntries("findCmp_site-specific"),
       findCmpGeneric: getRoundedPerformanceEntries("findCmp_generic"),
       findCmpHeuristic: getRoundedPerformanceEntries("findCmp_heuristic"),
+      findCmpBlockingGeneric: getRoundedPerformanceEntries("findCmpBlocking_generic"),
       parseDeclarativeRules: getRoundedPerformanceEntries("parseDeclarativeRules")
     };
   }
