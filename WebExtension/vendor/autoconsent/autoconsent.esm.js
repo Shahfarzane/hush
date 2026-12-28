@@ -257,10 +257,17 @@ var snippets = {
     const cmpData = window.__cmp?.("getCMPData");
     return !!cmpData && typeof cmpData === "object";
   },
-  EVAL_CONSENTMANAGER_2: () => window.__cmp?.("consentStatus")?.userChoiceExists === false,
+  EVAL_CONSENTMANAGER_2: () => {
+    const cmpStatus = window.__cmp?.("getCMPData")?.gppdata?.cmpStatus;
+    if (cmpStatus === "stub" || cmpStatus === "loading") return false;
+    return window.__cmp?.("consentStatus")?.userChoiceExists === false;
+  },
   EVAL_CONSENTMANAGER_3: () => __cmp("setConsent", 0),
   EVAL_CONSENTMANAGER_4: () => __cmp("setConsent", 1),
   EVAL_CONSENTMANAGER_5: () => __cmp("consentStatus").userChoiceExists,
+  // the CMP's own pay-or-consent wall is not open
+  EVAL_CONSENTMANAGER_NO_PUR: () => window.__cmp?.("getCMPData")?.purModeActive !== true,
+  EVAL_CONSENTMANAGER_NO_CONTENTPASS: () => !window.CPObject,
   EVAL_CONSENTMANAGER_NCMP_REJECT: () => {
     if (typeof window.__npcmp !== "function") return false;
     window.__npcmp("reject");
@@ -398,6 +405,13 @@ var snippets = {
   },
   // turn the single-button form into a decline submission, same fields as the CMP's own decline form
   EVAL_EE_CONSENT_DECLINE_0: () => document.querySelectorAll('#cookieConsentFormAccept input[name^="ee:cookies_"]').forEach((i) => i.value = "n") || true,
+  // banner buttons are site-configured, but all of them call the SDK
+  EVAL_EFILLI_REJECT: () => window.efilliSdk.consentManager.rejectAll() || true,
+  EVAL_EFILLI_ACCEPT: () => window.efilliSdk.consentManager.acceptAll() || true,
+  EVAL_EFILLI_TEST: () => {
+    const categories = window.efilliSdk?.consentManager?.getSavedConsent?.()?.categories;
+    return !!categories && Object.entries(categories).every(([name, allowed]) => name === "essential" || !allowed);
+  },
   EVAL_ETSY_0: () => document.querySelectorAll(".gdpr-overlay-body input").forEach((toggle) => {
     toggle.checked = false;
   }) || true,
@@ -462,6 +476,14 @@ var snippets = {
       document.cookie.split(";").find((s) => s.trim().startsWith("_tracking_consent")).split("=")[1]
     )
   ).purposes.a === false,
+  // false is the site's own "no personalised ads" choice; it can throw after saving it, so the rule checks the result
+  EVAL_SINEMALAR_0: () => {
+    try {
+      dismissCookieDisclaimer(false);
+    } catch {
+    }
+    return true;
+  },
   EVAL_SKYSCANNER_TEST: () => {
     const value = document.cookie.match(/_ketch_consent_v1_=([^;]+)/)?.[1];
     try {
@@ -615,7 +637,7 @@ var DETECT_PATTERNS = [
   // Google's standard notice: "<site> uses cookies from Google to deliver and enhance the quality of its services"
   /uses cookies from google to deliver/gi,
   /(?:this|our) (?:web)?site.{0,100}cookies/gi,
-  /cookies (?:and|or) .{0,100} technologies/gi,
+  /cookies,? (?:and|or) .{0,100} technologies/gi,
   /such as cookies/gi,
   /read more about.{0,100}cookies/gi,
   /consent to.{0,100}cookies/gi,
@@ -724,6 +746,8 @@ var DETECT_PATTERNS = [
   /sie.{0,100}können.{0,100}ihre.{0,100}auswahl/gi,
   /und.{0,100}ähnliche.{0,100}technologien/gi,
   /cookies.{0,100}wir.{0,100}verwenden/gi,
+  /(?:verwenden|nutzen|setzen) wir.{0,100}cookies/gi,
+  /durch die (?:weitere )?nutzung.{0,100}cookies/gi,
   /(?:nur|nicht).{0,100}(?:zusätzliche|essenzielle|funktionale|notwendige|erforderliche).{0,100}(?:cookies|akzeptieren|erlauben|ablehnen)/gi,
   /weiter.{0,100}(?:ohne|mit).{0,100}(?:einwilligung|zustimmung|cookies)/gi,
   /(?:cookies|einwilligung).{0,100}ablehnen/gi,
@@ -1658,6 +1682,8 @@ var COOKIE_CHOICE = [
   "\\b(?:tout )?refuser\\b",
   "\\brechazar(?: todas?)?\\b",
   "\\brifiuta(?: tutti)?\\b",
+  // no \\b after an accented letter: without the u flag it is not a word character
+  "\\bodrzu(?:\u0107|cam)|\\btylko niezb\u0119dne\\b|\\bpotwierdzam wymagane\\b",
   // purposes and vendors as a button or heading line: some consent dialogs ask "under 18?"
   "^[^\\n]{0,40}\\b(?:purposes|finalit\xE9s|prop\xF3sitos|zwecke|doeleinden|finalit\xE0|vendors|fournisseurs|proveedores|leveranciers|fornitori)(?!\\w)[^\\n]{0,10}$",
   "\\b(?:legitimate (?:business )?interest|int\xE9r\xEAt l\xE9gitime|inter\xE9s leg\xEDtimo|berechtigtes interesse|gerechtvaardigd belang|legittimo interesse)\\b",
@@ -1693,14 +1719,17 @@ var AGE_WORDING = new RegExp(
     "\\b(?:18|21) a\xF1os\\b",
     "\\b(?:mayor(?:es)? de edad|menores de edad|para adultos|verificaci\xF3n de edad)\\b",
     "\\b(?:18|21) anni\\b",
-    "\\b(?:maggiorenne|minorenni|per adulti)\\b|\\bverifica dell.et\xE0(?!\\w)"
+    "\\b(?:maggiorenne|minorenni|per adulti)\\b|\\bverifica dell.et\xE0(?!\\w)",
+    // not a bare "18 lat": "od 18 lat" also means "for 18 years"
+    "\\b(?:[us]ko\u0144cz\\S*|powy\u017Cej|co najmniej|masz|mam)\\s18\\.?\\s(?:lat\\b|roku? \u017Cycia\\b)",
+    "\\b(?:nie)?pe\u0142noletni|\\bdla (?:os\xF3b )?doros\u0142ych\\b|\\bweryfikacj\\S+ wieku\\b"
   ].join("|"),
   "i"
 );
-var DISMISS_LINE = /^\s*(?:(?:yes,? )?(?:i )?(?:ok(?:ay)?|accept|agree|allow|decline|deny|reject|refuse|understand|acknowledge(?: the use of cookies)?|got it|understood)(?: all)?(?:,? (?:and|&) (?:continue|close))?(?: non-essential)?|close|dismiss|akzeptieren|zustimmen|verstanden|einverstanden|ablehnen|accepteren|akkoord|weigeren|accepter|j.accepte|d.accord|refuser|fermer|aceptar|acepto|rechazar|entendido|accetto|accetta|rifiuta|ho capito|chiudi)\s*[!.]?\s*$/im;
+var DISMISS_LINE = /^\s*(?:(?:yes,? )?(?:i )?(?:ok(?:ay)?|accept|agree|allow|decline|deny|reject|refuse|understand|acknowledge(?: the use of cookies)?|got it|understood)(?: all)?(?:,? (?:and|&) (?:continue|close))?(?: non-essential)?|close|dismiss|akzeptieren|zustimmen|verstanden|einverstanden|ablehnen|accepteren|akkoord|weigeren|accepter|j.accepte|d.accord|refuser|fermer|aceptar|acepto|rechazar|entendido|accetto|accetta|rifiuta|ho capito|chiudi|akceptuję(?: wszystkie)?|(?:ok, )?zgadzam się)\s*[!.]?\s*$/im;
 var DISMISS_END = /[.!?]\s+(?:ok(?:ay)?|got it|i agree|accept)\s*!?\s*$|\[\s*[x×]\s*\]|^\s*[x×✕]\s*$/im;
 var NOTICE_CONTROL = new RegExp(`${CONSENT_CHOICE.source}|${DISMISS_LINE.source}|${DISMISS_END.source}`, "im");
-var LEAVE_LINE = /^\s*(?:(?:no,? )?(?:i )?(?:want to )?(?:leave|exit|verlassen|quitter|sortir|salir|abandonar|esci|uscire|verlaten)\b[^\n]{0,30}|no,? take me away|(?:seite|hier) verlassen|(?:i am|i'm|ich bin|ik ben|je suis|soy|sono) (?:under|unter|onder|jonger dan|menor de(?: edad)?|minorenne|mineur)\b[^\n]{0,10})\s*[!.]?\s*$/im;
+var LEAVE_LINE = /^\s*(?:(?:no,? )?(?:i )?(?:want to )?(?:leave|exit|verlassen|quitter|sortir|salir|abandonar|esci|uscire|verlaten)\b[^\n]{0,30}|no,? take me away|(?:seite|hier) verlassen|(?:nie,? )?(?:wyjdź|wychodzę|opuść|opuszczam)(?: [^\n]{0,30})?|mam mniej niż 18 lat|(?:i am|i'm|ich bin|ik ben|je suis|soy|sono) (?:under|unter|onder|jonger dan|menor de(?: edad)?|minorenne|mineur)\b[^\n]{0,10})\s*[!.]?\s*$/im;
 var NOTICE_OWN_CONTROL = new RegExp(
   [
     "\\bcookies? verwalten\\b|\\bcookie-?(?:einstellungen|pr\xE4ferenzen)\\b|\\beinstellungen verwalten\\b",
@@ -1881,6 +1910,8 @@ var DETECT_PATTERN_LITERALS = [
   ["auswahl"],
   ["technologien"],
   ["verwenden"],
+  ["cookies"],
+  ["durch die "],
   ["zus\xE4tzliche", "essenzielle", "funktionale", "notwendige", "erforderliche"],
   ["einwilligung", "zustimmung", "cookies"],
   ["ablehnen"],
@@ -3368,6 +3399,13 @@ var ConsentManager = class extends AutoConsentCMPBase {
   get isCosmetic() {
     return false;
   }
+  // the box is in a shadow root on #cmpwrapper on some sites
+  isBoxVisible(selector = "#cmpbox") {
+    return [...this.elementSelector(selector), ...this.elementSelector(["#cmpwrapper", selector])].some(
+      // contentpass keeps the box at visibility: hidden behind its own wall
+      (el) => isElementVisible(el) && getComputedStyle(el).visibility !== "hidden"
+    );
+  }
   async detectCmp() {
     this.apiAvailable = await this.mainWorldEval("EVAL_CONSENTMANAGER_1");
     if (!this.apiAvailable) {
@@ -3377,21 +3415,26 @@ var ConsentManager = class extends AutoConsentCMPBase {
     }
   }
   async detectPopup() {
-    if (this.elementVisible("#cmpbox .cmpmore", "any")) {
-      return true;
-    }
-    if (!this.apiAvailable && this.elementVisible("#cmpbox", "any")) {
+    if (!this.apiAvailable && this.isBoxVisible()) {
       this.apiAvailable = await this.mainWorldEval("EVAL_CONSENTMANAGER_1");
     }
-    if (this.apiAvailable) {
-      await this.wait(500);
-      return await this.mainWorldEval("EVAL_CONSENTMANAGER_2");
+    if (!this.apiAvailable) {
+      return this.elementVisible("#cmpbox .cmpmore", "any");
     }
-    return false;
+    if (this.isBoxVisible("#cmpbox .cmpmore")) {
+      return await this.mainWorldEval("EVAL_CONSENTMANAGER_NO_PUR");
+    }
+    const boxVisible = this.isBoxVisible();
+    if (!boxVisible) {
+      await this.wait(500);
+    }
+    return await this.mainWorldEval("EVAL_CONSENTMANAGER_2") && await this.mainWorldEval("EVAL_CONSENTMANAGER_NO_PUR") && // contentpass shows its own pay-or-consent wall instead of the CMP's box, sometimes seconds later
+    (boxVisible || await this.mainWorldEval("EVAL_CONSENTMANAGER_NO_CONTENTPASS"));
   }
   async optOut() {
     await this.wait(500);
     if (this.apiAvailable) {
+      await waitFor(() => this.isBoxVisible(), 10, 200);
       return await this.mainWorldEval("EVAL_CONSENTMANAGER_3");
     }
     if (await this.click(".cmpboxbtnno")) {
