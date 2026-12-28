@@ -8,6 +8,8 @@ import overrides from "../../data/consent-o-matic-overrides.json" with {
   type: "json",
 };
 import hushRules from "../../data/consent-rules.json" with { type: "json" };
+import siteRules from "../../data/site-rules.json" with { type: "json" };
+import { siteRuleFor } from "./site-rules/answer.js";
 import autoconsentRules from "../../data/vendor/autoconsent-rules.json" with {
   type: "json",
 };
@@ -189,29 +191,30 @@ test("A disabled rule is left out", () => {
   assert.deepEqual(Object.keys(result), ["kept"]);
 });
 
-test("Yahoo's consent page is left to the autoconsent fallback", () => {
+test("Yahoo's consent page is answered by Hush's own site rule", () => {
   const built = buildRules(rules, overrides, hushRules);
   assert.deepEqual("yahoo_consent" in built, false);
   assert.deepEqual("yahoo_popup" in built, false);
-  const yahoo = autoconsentRules.autoconsent.find((rule) =>
-    rule.name === "Yahoo"
-  );
-  assert.deepEqual(
-    yahoo.optOut,
-    [{ waitForThenClick: "#consent-page button[value=reject]" }],
-  );
+  const yahoo = siteRuleFor(siteRules, "consent.yahoo.com");
+  assert.deepEqual(yahoo?.reject, "#consent-page button[value='reject']");
+  // Only the consent page: Yahoo's other hosts show Didomi or no banner.
+  assert.deepEqual(siteRuleFor(siteRules, "se.yahoo.com"), null);
 });
 
+// How autoconsent finds the refusal changes between its releases (by text
+// until 19.4.0, by structure since), so this checks only what Hush relies on:
+// the rule is there, refuses, and never presses Accept, the last choice.
 test("Sirdata is left to the autoconsent fallback", () => {
   const built = buildRules(rules, overrides, hushRules);
   assert.deepEqual("Sirdata" in built, false);
   const sirdata = autoconsentRules.autoconsent.find((rule) =>
     rule.name === "Sirdata"
   );
-  assert.deepEqual(
-    JSON.stringify(sirdata.optOut).includes("Do not accept"),
-    true,
-  );
+  assert.deepEqual(sirdata?.detectCmp, [{ exists: "#sd-cmp" }]);
+  assert.deepEqual(sirdata.optOut.length > 0, true);
+  const accept = "button:last-child > [data-sd-override='choiceButtons']";
+  assert.deepEqual(JSON.stringify(sirdata.optIn).includes(accept), true);
+  assert.deepEqual(JSON.stringify(sirdata.optOut).includes(accept), false);
 });
 
 test("Bing rejects when Save stays disabled, otherwise saves", () => {

@@ -56,14 +56,14 @@
 // - yahoo_consent, yahoo_popup: disabled. Both target older versions of
 //   consent.yahoo.com: on the current page yahoo_consent claims the banner
 //   with zero clicks (its switches and Save button are on a settings view it
-//   never opens) and yahoo_popup opens settings without saving. autoconsent's
-//   Yahoo rule clicks "Reject all" there.
+//   never opens) and yahoo_popup opens settings without saving. Hush's own
+//   site rule (data/site-rules.json) clicks "Reject all" there; autoconsent
+//   dropped its Yahoo rule in 19.6.0 for its heuristic, which Hush keeps off.
 // - Sirdata: disabled. Its steps select Sirdata's generated class names
 //   (.sd-cmp-RkFPb, .sd-cmp-16t61), which Sirdata renames between releases:
 //   on sirdata.com (2026-12-11) it pressed one button and saved nothing.
 //   The settings panel has no stable hooks for its purposes, so a fixed rule
-//   would break the same way. autoconsent's Sirdata rule presses "Do not
-//   accept" by its text in fifteen languages.
+//   would break the same way. autoconsent's Sirdata rule refuses there.
 const retypeConsents = (node, retype) => {
   if (Array.isArray(node)) {
     return node.map((child) => retypeConsents(child, retype));

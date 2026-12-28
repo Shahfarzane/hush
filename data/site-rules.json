@@ -1,5 +1,12 @@
 [
   {
+    "name": "Yahoo",
+    "sites": ["consent.yahoo.com"],
+    "banner": "#consent-page",
+    "reject": "#consent-page button[value='reject']",
+    "acceptAll": "#consent-page button[value='agree']"
+  },
+  {
     "name": "MediaMarkt",
     "sites": ["mediamarkt.nl"],
     "banner": "[data-test='mms-privacy-layer']",
