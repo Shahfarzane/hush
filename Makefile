@@ -23,6 +23,11 @@ lint_swift:
 lint_swift_baseline:
 	swiftlint lint --quiet --write-baseline $(SWIFTLINT_BASELINE) >/dev/null || test -s $(SWIFTLINT_BASELINE)
 
+# Checks staged files before each commit (lefthook.yml). Needs lefthook and
+# swiftlint from Homebrew; run it once per clone.
+hooks:
+	lefthook install
+
 test:
 	make test_unit
 	make test_swift

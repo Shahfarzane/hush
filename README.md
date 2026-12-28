@@ -149,9 +149,14 @@ Run UI tests with:
 make test_ui
 ```
 
-### Lint
+### Checks before a commit
 
-Run SwiftLint (`brew install swiftlint`) on every Swift file with:
+Install the pre-commit hook once per clone (needs `brew install lefthook swiftlint`). It checks the formatting of staged scripts and runs SwiftLint on staged Swift files:
+```bash
+make hooks
+```
+
+Run SwiftLint on every Swift file with:
 ```bash
 make lint_swift
 ```
