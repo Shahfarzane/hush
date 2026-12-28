@@ -131,7 +131,7 @@ jobs:
             echo
             cat "$RUNNER_TEMP/corpus.md"
             echo
-            echo "Sites behind a bot wall fail the same way in both runs. A site that did worse got one more try."
+            echo "A site whose bot check kept the runner out reads walled and is not compared. A site that did worse got one more try."
             echo
             if [ -n "$WORSE" ]; then
               echo "These sites did worse with the new rules, so this pull request waits for a person: $WORSE. Merge it and tag a release to ship the rules anyway."

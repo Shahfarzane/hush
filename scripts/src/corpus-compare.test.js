@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { withRetry, worseSites } from "./corpus-compare.js";
+import { isWall, withRetry, worseSites } from "./corpus-compare.js";
 
 const run = (statuses) =>
   Object.entries(statuses).map(([name, status]) => ({ name, status }));
@@ -47,6 +47,34 @@ test("moves within a group and improvements are not worse", () => {
 
 test("a site the before run lacks is not compared", () => {
   assert.deepEqual(worseSites([], run({ "new.com": "error" })), []);
+});
+
+test("a site a bot check walled after is not compared", () => {
+  assert.deepEqual(
+    worseSites(
+      run({ "a.com": "pass", "b.com": "stricter", "c.com": "pass" }),
+      run({ "a.com": "walled", "b.com": "walled", "c.com": "unanswered" }),
+    ),
+    ["c.com"],
+  );
+});
+
+test("consent stored where the before run was walled still counts", () => {
+  assert.deepEqual(
+    worseSites(
+      run({ "a.com": "walled", "b.com": "walled" }),
+      run({ "a.com": "wrong", "b.com": "unanswered" }),
+    ),
+    ["a.com"],
+  );
+});
+
+test("only a refused page is a wall, not a missing or broken one", () => {
+  assert.deepEqual([403, 429].map(isWall), [true, true]);
+  assert.deepEqual(
+    [200, 304, 404, 500, 503, undefined].map(isWall),
+    [false, false, false, false, false, false],
+  );
 });
 
 test("an unknown status counts as no answer", () => {
