@@ -1,0 +1,17 @@
+parent_config: .swiftlint-base.yml
+
+included:
+  - Shared
+  - macOS
+  - iOS
+  - HushTests
+  - HushUITests
+
+excluded:
+  - build
+  - node_modules
+
+# Both are for UIKit apps laid out with PinLayout; Hush Extra is SwiftUI.
+disabled_rules:
+  - no_auto_layout
+  - pinlayout_left_right

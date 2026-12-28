@@ -1,0 +1,12 @@
+# Installed with `make hooks`. Each check reads the staged files only.
+pre-commit:
+  parallel: true
+  jobs:
+    - name: format
+      glob:
+        - "scripts/*.js"
+        - "scripts/**/*.js"
+      run: make -s node_modules/.package-lock.json && node_modules/.bin/dprint check {staged_files}
+    - name: swiftlint
+      glob: "*.swift"
+      run: swiftlint lint --strict --quiet --force-exclude --baseline .swiftlint-baseline.json {staged_files}

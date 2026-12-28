@@ -13,6 +13,21 @@ format: $(DEPS)
 check_format: $(DEPS)
 	$(BIN)/dprint check
 
+# The violations the code had when SwiftLint came in are in the baseline, so
+# only new ones fail. After fixing some, `make lint_swift_baseline` shrinks it.
+SWIFTLINT_BASELINE = .swiftlint-baseline.json
+
+lint_swift:
+	swiftlint lint --strict --quiet --baseline $(SWIFTLINT_BASELINE)
+
+lint_swift_baseline:
+	swiftlint lint --quiet --write-baseline $(SWIFTLINT_BASELINE) >/dev/null || test -s $(SWIFTLINT_BASELINE)
+
+# Checks staged files before each commit (lefthook.yml). Needs lefthook and
+# swiftlint from Homebrew; run it once per clone.
+hooks:
+	lefthook install
+
 test:
 	make test_unit
 	make test_swift

@@ -1,0 +1,126 @@
+# Anti-slop base: each rule catches one class of mistake and its message names the fix.
+# Built-in style rules stay off so the signal stays high; a formatter owns style.
+# Rules match code tokens only, so comments and strings never fire.
+
+only_rules:
+  - custom_rules
+  - force_unwrapping
+  - async_without_await
+
+force_unwrapping:
+  severity: error
+
+async_without_await:
+  severity: error
+
+custom_rules:
+  print_in_sources:
+    name: "print or NSLog in shipped code"
+    # A test target's folder: Tests/, AppTests/, AppUITests/.
+    excluded: "/\\w*Tests/"
+    regex: "\\b(print|debugPrint|dump|NSLog)\\s*\\("
+    match_kinds:
+      - identifier
+    message: "print and NSLog reach the device console in release builds, unstructured and unredacted. Log through an os.Logger category with explicit privacy, or delete the line. A deliberate print carries `// swiftlint:disable:next print_in_sources - <reason>`."
+    severity: error
+
+  task_sleep_in_tests:
+    name: "Sleep or yield in a test"
+    included: "/\\w*Tests/.*\\.swift$"
+    # Task.sleep/yield, a specialized Task<Success, Failure>, and a clock's sleep(for:) or sleep(until:).
+    regex: "Task(<[^>]*>)?\\s*\\.\\s*(sleep|yield)\\s*\\(|\\.sleep\\s*\\(\\s*(for|until)\\s*:"
+    match_kinds:
+      - identifier
+      - keyword
+      - typeidentifier
+    message: "A sleep or yield in a test is a timing guess. Await the operation that does the work, let a fake report events through an AsyncStream, suspend a fake that must not finish with Task.never(), and let a time limit catch a hang."
+    severity: error
+
+  async_after_delay:
+    name: "asyncAfter delay"
+    regex: "\\.asyncAfter\\b"
+    match_kinds:
+      - identifier
+    message: "A delay that makes code work is a race left in place. Fix the ordering: run the work in the callback, completion or state change it waits for. When the delay is product behaviour (a toast's lifetime), await Task.sleep in a Task you own and cancel, or keep this call under `// swiftlint:disable:next async_after_delay - <reason>`."
+    severity: error
+
+  unchecked_sendable_without_safety:
+    name: "@unchecked Sendable without a SAFETY comment"
+    # A `// SAFETY: <reason>` comment line directly above the declaration (attribute and wrapped header lines may sit
+    # between, but no blank line, brace or other unsafe declaration), or at the end of the same line.
+    regex: "(?=@unchecked\\s)(?<!(?:^|\\n)[ \\t]{0,40}//[ \\t]{0,4}SAFETY:[ \\t]{0,4}\\S[^\\n]{0,300}\\n(?:(?![^\\n]{0,300}(?:@unchecked|nonisolated[ \\t]{0,4}\\())[ \\t]{0,40}[^\\s{}][^\\n{}]{0,300}\\n){0,5}[^\\n]{0,300})@unchecked\\s+Sendable\\b(?![^\\n\"]*//[ \\t]*SAFETY:[ \\t]*\\S)"
+    match_kinds:
+      - attribute.builtin
+      - typeidentifier
+    message: "Prefer a checked Sendable: an actor, a Mutex from Synchronization, immutable lets, or @MainActor. When the type is thread-safe by a rule the compiler can't see, write `// SAFETY: <what makes it safe>` on the line above."
+    severity: error
+
+  nonisolated_unsafe_without_safety:
+    name: "nonisolated(unsafe) without a SAFETY comment"
+    regex: "(?=nonisolated\\s*\\()(?<!(?:^|\\n)[ \\t]{0,40}//[ \\t]{0,4}SAFETY:[ \\t]{0,4}\\S[^\\n]{0,300}\\n(?:(?![^\\n]{0,300}(?:@unchecked|nonisolated[ \\t]{0,4}\\())[ \\t]{0,40}[^\\s{}][^\\n{}]{0,300}\\n){0,5}[^\\n]{0,300})nonisolated\\s*\\(\\s*unsafe\\s*\\)(?![^\\n\"]*//[ \\t]*SAFETY:[ \\t]*\\S)"
+    excluded_match_kinds:
+      - comment
+      - comment.mark
+      - comment.url
+      - doccomment
+      - doccomment.field
+      - string
+    message: "Prefer isolation the compiler checks: a let, a Mutex from Synchronization, an actor, or @MainActor. When access is safe by a rule the compiler can't see, write `// SAFETY: <what makes it safe>` on the line above."
+    severity: error
+
+  superseded_swiftui_api:
+    name: "Superseded SwiftUI API"
+    regex: "\\bNavigationView\\b|\\bObservableObject\\b|\\.(foregroundColor|cornerRadius)\\("
+    match_kinds:
+      - identifier
+      - typeidentifier
+    message: "Use NavigationStack, an @Observable model, foregroundStyle(_:) and clipShape(.rect(cornerRadius:)) (iOS 17 and later)."
+    severity: error
+
+  no_combine:
+    name: "Combine"
+    regex: "\\bimport\\s+Combine\\b|\\b(AnyPublisher|PassthroughSubject|CurrentValueSubject|AnyCancellable)\\b"
+    match_kinds:
+      - identifier
+      - keyword
+      - typeidentifier
+    message: "Use Observation (@Observable, Observations) and async sequences (AsyncStream, swift-async-algorithms) for data flow, not Combine."
+    severity: error
+
+  no_published:
+    name: "@Published"
+    regex: "@Published\\b"
+    match_kinds:
+      - typeidentifier
+    message: "@Published is Combine-backed. Use an @Observable model; UIKit reads it in updateProperties()."
+    severity: error
+
+  no_auto_layout:
+    name: "Auto Layout"
+    regex: "\\b(NSLayoutConstraint|translatesAutoresizingMaskIntoConstraints|NSLayoutAnchor)\\b|\\.constraint\\((equalTo|greaterThanOrEqualTo|lessThanOrEqualTo|equalToConstant)"
+    match_kinds:
+      - identifier
+      - typeidentifier
+    message: "Lay out with PinLayout in layoutSubviews / viewDidLayoutSubviews, and size in sizeThatFits(_:), not Auto Layout."
+    severity: error
+
+  pinlayout_left_right:
+    name: "PinLayout left or right"
+    # A call in a `.pin` chain (on its line or a wrapped line below, comment lines allowed), a relative edge or anchor, an alignment, a text
+    # alignment.
+    regex: "(?=\\.(?:left|right|marginLeft|marginRight|topLeft|topRight|centerLeft|centerRight|bottomLeft|bottomRight)\\()(?<=\\.pin\\b[^\\n]{0,200}(?:\\n[ \\t]{0,40}(?:\\.|//)[^\\n]{0,200}){0,10}(?:\\n[ \\t]{0,40})?)\\.(left|right|marginLeft|marginRight|topLeft|topRight|centerLeft|centerRight|bottomLeft|bottomRight)\\(|\\b(edge\\.(left|right)|anchor\\.(top|center|bottom)(Left|Right))\\b|(?<=aligned:\\s{0,40}|justify\\(\\s{0,40})\\.(left|right)\\b|\\btextAlignment\\s*=\\s*\\.(left|right)\\b"
+    match_kinds:
+      - identifier
+    message: "PinLayout's left and right, and a text alignment of .left or .right, stay put right to left. Use start and end (marginStart/marginEnd, before/after(of:), edge.start/end, the Start/End anchors) and .natural alignment. A placement that's truly physical (a pager's pages, a swipe's own side, a field that reads left to right) sits between `// swiftlint:disable pinlayout_left_right - <reason>` and `// swiftlint:enable pinlayout_left_right`."
+    severity: error
+
+  noise_comment:
+    name: "Comment without a reason tag"
+    # A line comment's own // (not one inside a string or an earlier comment on the line), or a /* */ block comment.
+    regex: "(?:(?<![^\\s])//(?<=(?:^|\\n)[^\\n\"/]{0,300}(?:(?:\"[^\\n\"]{0,300}\"|/(?!/))[^\\n\"/]{0,300}){0,10}//)(?!/)(?![ \\t]*(?:(?:SAFETY|INVARIANT|WORKAROUND|SOURCE):[ \\t]*[^\\s/]|MARK:|swiftlint:(?:enable\\b|disable(?::(?:next|this|previous))?[ \\t][^\\n]*?[ \\t]-[ \\t]*\\S)|swiftformat:|periphery:ignore|swift-tools-version:|[^\\n]*(?:Copyright|License|SPDX)))[^\\n]*|/\\*(?<=(?:^|\\n)[^\\n\"/]{0,300}(?:(?:\"[^\\n\"]{0,300}\"|/(?!/))[^\\n\"/]{0,300}){0,10}/\\*)(?!\\*)(?!(?:(?!\\*/)[\\s\\S]){0,5000}?(?:Copyright|License|SPDX))[\\s\\S]*?\\*/)"
+    match_kinds:
+      - comment
+      - comment.mark
+      - comment.url
+    message: "A comment goes stale and nothing checks it. Say it in a name or a type, fix the cause instead of explaining a workaround, or keep one line that starts with a reason tag: `// INVARIANT:`, `// SAFETY:`, `// WORKAROUND:` or `// SOURCE:`. Doc comments, `// MARK:`, license headers and `// swiftlint:disable… - <reason>` lines stay."
+    severity: error

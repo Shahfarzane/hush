@@ -149,6 +149,18 @@ Run UI tests with:
 make test_ui
 ```
 
+### Checks before a commit
+
+Install the pre-commit hook once per clone (needs `brew install lefthook swiftlint`). It checks the formatting of staged scripts and runs SwiftLint on staged Swift files:
+```bash
+make hooks
+```
+
+Run SwiftLint on every Swift file with:
+```bash
+make lint_swift
+```
+
 ### Extension
 
 Build the Safari web extension, with its block rules (`rules/`), hide stylesheet (`hide.css`) and per-site hide rules, into `build/WebExtension` (part of the Xcode build):
