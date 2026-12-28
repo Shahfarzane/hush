@@ -149,6 +149,13 @@ Run UI tests with:
 make test_ui
 ```
 
+### Lint
+
+Run SwiftLint (`brew install swiftlint`) on every Swift file with:
+```bash
+make lint_swift
+```
+
 ### Extension
 
 Build the Safari web extension, with its block rules (`rules/`), hide stylesheet (`hide.css`) and per-site hide rules, into `build/WebExtension` (part of the Xcode build):
