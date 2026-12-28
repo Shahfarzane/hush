@@ -1,7 +1,7 @@
 // Compares two corpus runs (build/corpus-results.json from before and after a
 // rule refresh) and prints Markdown for the refresh pull request: the count
-// per status and every site whose result changed. Both runs come from the
-// same machine, so sites a bot wall stops show up the same way in both.
+// per status and every site whose result changed. Sites a bot check walled
+// after the refresh are listed but not compared.
 //
 //   node scripts/corpus-diff.js [--worse] <before> <after> [<retry>]
 //
@@ -34,6 +34,7 @@ const STATUSES = [
   "stricter",
   "no-readback",
   "unanswered",
+  "walled",
   "wrong",
   "regressed",
   "error",
@@ -50,6 +51,7 @@ const changed = after.filter((result) =>
   describe(previous.get(result.name)) !== describe(result)
 );
 const wrong = after.filter((result) => result.status === "wrong");
+const walled = after.filter((result) => result.status === "walled");
 
 console.log(`Corpus before: ${counts(before)}`);
 console.log(`Corpus after: ${counts(after)}`);
@@ -62,6 +64,13 @@ if (wrong.length) {
 }
 if (worse.length) {
   console.log(`\nDid worse with the new rules: ${worse.join(", ")}`);
+}
+if (walled.length) {
+  console.log(
+    `\nWalled by a bot check, so not compared: ${
+      walled.map((result) => result.name).join(", ")
+    }`,
+  );
 }
 if (!changed.length) {
   console.log("\nNo site changed.");

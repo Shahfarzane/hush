@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium, devices, webkit } from "playwright";
 import { mismatches, readers } from "./src/consent-readers.js";
+import { isWall } from "./src/corpus-compare.js";
 import { createMatcher } from "./src/dnr.js";
 import { extensionId, HOST_NAME, hostManifest } from "./src/chrome.js";
 import { siteCss } from "../WebExtension/src/hide-css.js";
@@ -356,8 +357,27 @@ const reportCollector = () => {
   return { reports, answeredPromise, onConsole };
 };
 
+// The HTTP status of the page's latest main document. A bot check can let the
+// first load through and answer 403 to the reload it triggers (adidas.se).
+const watchDocumentStatus = (page) => {
+  let status;
+  page.on("response", (response) => {
+    if (
+      response.request().isNavigationRequest() &&
+      response.frame() === page.mainFrame()
+    ) status = response.status();
+  });
+  return () => status;
+};
+
 // Waits for an answer, then reads back what the site stored.
-const judge = async (site, context, page, { reports, answeredPromise }) => {
+const judge = async (
+  site,
+  context,
+  page,
+  { reports, answeredPromise },
+  documentStatus,
+) => {
   await Promise.race([
     answeredPromise,
     new Promise((resolve) => setTimeout(resolve, ANSWER_TIMEOUT_MS)),
@@ -388,14 +408,17 @@ const judge = async (site, context, page, { reports, answeredPromise }) => {
     ? "pass"
     : handled
     ? "no-readback"
+    : isWall(documentStatus())
+    ? "walled"
     : "unanswered";
   const consentCookies = data.cookies
     .filter(({ name }) => CONSENT_COOKIE.test(name))
     .map(({ name, value }) => ({ name, value: value.slice(0, 2000) }));
   // Sites marked "answered" were answered before; anything else now means
   // a rule broke or the content blocker hid the banner first. Consent the
-  // level did not grant stays "wrong", the result that hurts.
-  const regressed = site.answered && status !== "wrong" &&
+  // level did not grant stays "wrong", the result that hurts, and a page
+  // a bot check kept back stays "walled": it says nothing about the rules.
+  const regressed = site.answered && !["wrong", "walled"].includes(status) &&
     !answeredStatus.includes(status);
   return {
     ...site,
@@ -462,11 +485,12 @@ const visitWebkit = async (browser, site) => {
     await context.addInitScript(injected);
     const page = await context.newPage();
     page.on("console", collector.onConsole);
+    const documentStatus = watchDocumentStatus(page);
     await page.goto(site.url, {
       waitUntil: "domcontentloaded",
       timeout: 30000,
     });
-    return await judge(site, context, page, collector);
+    return await judge(site, context, page, collector, documentStatus);
   } catch (error) {
     return failed(site, error);
   } finally {
@@ -541,11 +565,12 @@ const visitChromium = async (site) => {
     context.serviceWorkers().forEach(watch);
     context.on("serviceworker", watch);
     const page = await context.newPage();
+    const documentStatus = watchDocumentStatus(page);
     await page.goto(site.url, {
       waitUntil: "domcontentloaded",
       timeout: 30000,
     });
-    return await judge(site, context, page, collector);
+    return await judge(site, context, page, collector, documentStatus);
   } catch (error) {
     return failed(site, error);
   } finally {
@@ -593,8 +618,8 @@ console.log(
   } regressed, ${count("stricter")} stricter, ${
     count("no-readback")
   } answered without readback, ${count("unanswered")} unanswered, ${
-    count("error")
-  } errors`,
+    count("walled")
+  } walled, ${count("error")} errors`,
 );
 // A stored consent that differs from the level is the one outcome that hurts
 // the user; coverage gaps fall back to hiding.
